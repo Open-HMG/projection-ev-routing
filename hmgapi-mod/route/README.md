@@ -3,7 +3,7 @@
 `aa-tbt-<md5>.recipe` are the turn-by-turn library recipes of the **Wireless CarPlay +
 Android Auto mod** (2.x) and of **Phone Turn-by-Turn** (`projection-tbt`), where they
 moved in Wireless 3.0. Copied unchanged from
-[AwsomeFox/hmg-api-turn-by-turn](https://github.com/AwsomeFox/hmg-api-turn-by-turn)
+[Open-HMG/projection-tbt](https://github.com/Open-HMG/projection-tbt)
 `projection-tbt/recipes/` (1.0.0-beta.1, commit bcb7e81; the same files as
 [Open-HMG/hmgapi-wireless-cp-aa](https://github.com/Open-HMG/hmgapi-wireless-cp-aa)
 main at 9ee603d, "Android Auto road names keep their last character": the parser's
