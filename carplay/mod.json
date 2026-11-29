@@ -7,7 +7,7 @@
     "E-GMP CarPlay EV Routing contributors"
   ],
   "license": "GPL-3.0-or-later",
-  "repo": "https://github.com/AwsomeFox/egmp-aa-ev-hmg-api",
+  "repo": "https://github.com/Open-HMG/projection-ev-routing",
   "description": "Experimental native EV serializer extension for Apple Maps.",
   "system": [
     {
