@@ -258,7 +258,7 @@ Field 26 is what Open Android Auto calls `RAW_EV_TRIP_SETTINGS {1: bytes}`; the 
 
 ## Field findings (2026-11-17, a 2022 EV6's logs)
 
-Issue #13 (AwsomeFox/egmp-aa-ev-hmg-api): a 2022 EV6 AWD, US 260507, ~90k mi. 28 logs over a week: ~1000 km, mostly interstate at 105–130 km/h, 5–28 °C. The two long days were about 1000 ft down and back up. The logs include three DC stops and four AC sessions. `tools/analyze_drive_logs.py` reproduces every number here: `summary`, `charges`, `drive` and `capacity` on the log files.
+Issue #13 (Open-HMG/projection-ev-routing): a 2022 EV6 AWD, US 260507, ~90k mi. 28 logs over a week: ~1000 km, mostly interstate at 105–130 km/h, 5–28 °C. The two long days were about 1000 ft down and back up. The logs include three DC stops and four AC sessions. `tools/analyze_drive_logs.py` reproduces every number here: `summary`, `charges`, `drive` and `capacity` on the log files.
 
 **Road load per model.** On 84 steady 10 km stretches, with the logged climate power taken out, the Ioniq 5 road load predicted 234 Wh/km at 120 km/h. The EV6 used ~193.
 - Over all stretches, the model came out 22 % high on energy.
@@ -291,7 +291,7 @@ Not changed:
 
 ## Field findings (2026-11-21, a 2023 Ioniq 5's logs)
 
-Issue #22 (AwsomeFox/egmp-aa-ev-hmg-api): a 2023 Ioniq 5 SEL, US 260507, ~23k mi, egmp-aa-ev 0.7.0 on HMG-API. 58 logs over five days: ~780 km of interstate, out on one day and back two days later at ~114 km/h, 16–38 °C, mostly flat. Three DC stops and two AC sessions. `tools/analyze_drive_logs.py` reproduces every number here.
+Issue #22 (Open-HMG/projection-ev-routing): a 2023 Ioniq 5 SEL, US 260507, ~23k mi, egmp-aa-ev 0.7.0 on HMG-API. 58 logs over five days: ~780 km of interstate, out on one day and back two days later at ~114 km/h, 16–38 °C, mostly flat. Three DC stops and two AC sessions. `tools/analyze_drive_logs.py` reproduces every number here.
 
 **No speed in the logs.** The HMG-API build up to 0.8.2 never read speed or SOH: `speed_kph`, `speed_avg_kph`, `speed_max_kph` and `soh_raw` are empty in all 18,134 rows.
 - hscan's classes are in the `com.hkmc.ext.hcan` library, which isn't on the boot class path, and `HmgCar` resolved them from there. The NEMESIS build talks to `tm_hscan_service` by transaction number, so its logs (issue #13) have speed.
