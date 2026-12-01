@@ -157,8 +157,8 @@ sh tools/build_release.sh v0.2.0           # USB release zip
 - **The CarPlay half and Wireless 3.0.** It uses the Wireless mod's shared CarPlay
   identity, which stays in that mod. Its requirement here now allows Wireless 3.x
   (`>=2.2.0-rc.4 <4.0.0-0`, was `<3.0.0`), and its HMG-API range allows 2.x
-  (`>=1.1.0-rc.3 <3.0.0-0`, was `<2.0.0`). Those ranges are the only changes made to
-  `carplay/` in this repository.
+  (`>=1.1.0-rc.3 <3.0.0-0`, was `<2.0.0`). Those ranges and `mod.json`'s `repo` link are
+  the only changes made to `carplay/` in this repository.
 
 ## Hook points and readings this mod is waiting for
 
