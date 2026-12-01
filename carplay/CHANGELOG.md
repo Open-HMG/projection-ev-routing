@@ -1,6 +1,7 @@
 # 0.5.3 — experimental
 
 - Accept Wireless CarPlay + Android Auto 3.x (`>=2.2.0-rc.4 <4.0.0-0`). Wireless 3.0 moves turn-by-turn to its own mod (Phone Turn-by-Turn) and keeps the shared CarPlay identification API this mod uses. 4.0.0 pre-releases are not accepted.
+- Accept HMG-API 2.x (`"hmgapi": ">=1.1.0-rc.3 <3.0.0-0"`, was `<2.0.0`). HMG-API 2.0 leaves NEMESIS; the mod API this mod uses doesn't change. 3.0.0 pre-releases are not accepted.
 - Document that the Korean EV6 (`CVEV.KOR.`, 260902) stays inactive: its HMG-API map lacks four of the iAP2 service points the mod requires.
 - No code changes.
 
