@@ -147,6 +147,9 @@ sh tools/build_release.sh v0.2.0           # USB release zip
   itself off on a car it doesn't know.
 - **One source of car data.** Both halves read the same battery values (state of charge,
   capacity, temperatures) in their own way today.
+- **One energy model.** The CarPlay half has its own per-car models and data sources. The
+  plan (Isaac Wisdom, on #39) is to move it onto the Android Auto half's on-board
+  calibration: the road load and usable capacity it learns from the car.
 - **Route data from the Phone Turn-by-Turn mod.** The full Android Auto build needs Maps'
   route data, which the Wireless mod's turn-by-turn library patch provides today
   (`"requires": ["wireless-carplay-aa >=2.1.0"]`). That patch is moving to
