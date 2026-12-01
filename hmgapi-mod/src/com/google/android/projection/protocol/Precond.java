@@ -101,6 +101,12 @@ public final class Precond {
         return c == null ? -1 : c.chargerChargeSeconds();
     }
 
+    /** Why preconditioning is waiting (PrecondCore.waitCode); "" none. */
+    public static String waitCode() {
+        PrecondCore c = sCore;
+        return c == null ? "" : c.waitCode();
+    }
+
     // ---- entry points ----------------------------------------------------------
 
     /**

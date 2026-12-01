@@ -475,6 +475,7 @@ public final class PrecondTest {
         l2.route(new int[] {35000, 11000, -1}, "Level 2", 30000, 1200);
         l2.ticks(10);
         check("L2 charger: no start", l2.v.drain().isEmpty());
+        check("L2 charger: no wait code (no target)", l2.c.waitCode().equals(""));
 
         Rig at50 = new Rig();
         at50.route(new int[] {35000, 50000, -1}, "50 kW", 30000, 1200);
@@ -491,9 +492,11 @@ public final class PrecondTest {
         far.ticks(10);
         check("outside 60 min window: no start", far.v.drain().isEmpty()
                 && far.c.state() == PrecondCore.ST_WAITING);
+        check("outside window: wait code too_far", far.c.waitCode().equals("too_far"));
         far.dump(pMsg(new int[][] {{90000, 59 * 60}}));
         far.ticks(1);
         check("inside window: start", far.v.drain().equals("65(90) 66(59) sleep10 62(2,3) sleep130"));
+        check("started: wait code cleared", far.c.waitCode().equals(""));
 
         Rig ho = new Rig();
         ho.v.indicator = 1;
@@ -501,18 +504,21 @@ public final class PrecondTest {
         ho.ticks(10);
         check("hands off when already Active", ho.v.drain().isEmpty()
                 && ho.c.state() == PrecondCore.ST_HANDS_OFF);
+        check("hands off: wait code", ho.c.waitCode().equals("hands_off"));
 
         Rig dis = new Rig();
         dis.v.enabled = 1;
         dis.route(DC150, "C", 30000, 1200);
         dis.ticks(10);
         check("setting disabled: no start", dis.v.drain().isEmpty());
+        check("setting disabled: wait code with the value", dis.c.waitCode().equals("setting_off:1"));
 
         Rig nr = new Rig();
         nr.v.ready = 0;
         nr.route(DC150, "C", 30000, 1200);
         nr.ticks(10);
         check("not READY: no start", nr.v.drain().isEmpty());
+        check("not READY: wait code with the value", nr.c.waitCode().equals("not_ready:0"));
 
         Rig fw = new Rig();
         fw.v.compatible = false;
@@ -520,6 +526,7 @@ public final class PrecondTest {
         fw.ticks(10);
         check("unverified firmware: no start", fw.v.drain().isEmpty() && fw.j.writes == 0
                 && fw.c.state() == PrecondCore.ST_ERROR);
+        check("unverified firmware: wait code", fw.c.waitCode().equals("not_verified"));
 
         Rig jf = new Rig();
         jf.j.fail = true;
@@ -531,12 +538,14 @@ public final class PrecondTest {
         near.route(DC150, "C", 150, 30);
         near.ticks(5);
         check("already at the charger: no start", near.v.drain().isEmpty());
+        check("already at the charger: wait code", near.c.waitCode().equals("at_charger"));
 
         Rig inactive = new Rig();
         inactive.dump(sMsg(new Object[] {"C", DC150}));
         inactive.dump(pMsg(new int[][] {{30000, 1200}}));
         inactive.ticks(5);
         check("nav not active: no start", inactive.v.drain().isEmpty());
+        check("nav not active: no wait code", inactive.c.waitCode().equals(""));
     }
 
     static void testMultiStop() throws Exception {
