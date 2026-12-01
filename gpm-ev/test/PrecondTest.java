@@ -106,9 +106,15 @@ public final class PrecondTest {
             }
         });
         long t = 1000000;
+        final java.util.List<String> notices = new java.util.ArrayList<String>();
 
         Rig() {
             c.recover(t);
+            c.setNotice(new PrecondCore.Notice() {
+                public void show(String text) {
+                    notices.add(text);
+                }
+            });
         }
 
         void dump(String line) throws Exception {
@@ -548,6 +554,42 @@ public final class PrecondTest {
         check("nav not active: no wait code", inactive.c.waitCode().equals(""));
     }
 
+    static void testSettingOffNotice() throws Exception {
+        Rig off = new Rig();
+        off.v.enabled = 1;
+        off.route(DC150, "C", 30000, 1200);
+        off.ticks(10);
+        check("setting off: one notice per route", off.notices.size() == 1
+                && off.notices.get(0).equals(PrecondCore.SETTING_OFF_NOTICE));
+        off.c.onNavStatus(2, off.t);
+        off.route(DC150, "D", 30000, 1200);
+        off.ticks(5);
+        check("setting off: again on the next route", off.notices.size() == 2);
+        off.v.enabled = 2;
+        off.ticks(1);
+        check("setting turned on: starts, no more notices", off.v.drain().endsWith("62(2,3) sleep130")
+                && off.notices.size() == 2);
+
+        Rig far = new Rig();
+        far.v.enabled = 1;
+        far.route(DC150, "C", 150000, 90 * 60);
+        far.ticks(10);
+        check("setting off but outside the window: no notice yet", far.notices.isEmpty());
+
+        Rig nr = new Rig();
+        nr.v.ready = 0;
+        nr.route(DC150, "C", 30000, 1200);
+        nr.ticks(10);
+        check("not READY: no notice", nr.notices.isEmpty());
+
+        Rig none = new Rig();
+        none.c.setNotice(null);
+        none.v.enabled = 1;
+        none.route(DC150, "C", 30000, 1200);
+        none.ticks(3);
+        check("no notice sink: still waits", none.c.waitCode().equals("setting_off:1"));
+    }
+
     static void testMultiStop() throws Exception {
         Rig r = new Rig();
         r.c.onNavStatus(1, r.t);
@@ -625,6 +667,7 @@ public final class PrecondTest {
         testCarEnds();
         testStaleJournal();
         testConditions();
+        testSettingOffNotice();
         testMultiStop();
         testSessionStopAndChurn();
         System.out.println("passed: " + passed + ", failed: " + failed);

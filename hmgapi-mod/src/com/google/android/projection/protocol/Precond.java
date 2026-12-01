@@ -252,6 +252,13 @@ public final class Precond {
                             Log.i(TAG, msg);
                         }
                     });
+            final Context noticeCtx = ctx;
+            sCore.setNotice(new PrecondCore.Notice() {
+                @Override
+                public void show(String text) {
+                    toast(noticeCtx, text);
+                }
+            });
             sThread = t;
             sHandler = h;
             h.post(new Runnable() {
@@ -270,6 +277,20 @@ public final class Precond {
             Log.i(TAG, "started");
             return h;
         }
+    }
+
+    /**
+     * The head unit's own toast, shown over any app (Android Auto included): the
+     * broadcast the stock apps send, the same as HMG-API's hmgapi.hook.Notices.toast.
+     */
+    static void toast(Context ctx, String text) {
+        if (ctx == null) {
+            Log.w(TAG, "no context for the notice: " + text);
+            return;
+        }
+        ctx.sendBroadcast(new android.content.Intent("com.hkmc.intent.action.TOAST")
+                .putExtra("com.hkmc.intent.extra.TOAST_MESSAGE", text)
+                .putExtra("com.hkmc.intent.extra.TOAST_POPUPSHOWING", true));
     }
 
     private static Context appContext() {

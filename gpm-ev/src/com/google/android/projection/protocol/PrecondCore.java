@@ -51,6 +51,21 @@ public final class PrecondCore {
         void log(String msg);
     }
 
+    /** A message for the driver on the head unit's screen (the car's own toast). */
+    public interface Notice {
+        void show(String text);
+    }
+
+    /**
+     * Shown once per route when a start is held back only because the car's own
+     * Battery conditioning EV setting is off: the owner can't see that anywhere else
+     * (issue #43: the setting had been turned off, and every charger leg waited).
+     * Only the HMG-API build sets a Notice: it has its own "preconditioning" switch,
+     * while in the NEMESIS build the car's setting is the documented off switch.
+     */
+    public static final String SETTING_OFF_NOTICE =
+            "No battery preconditioning for this charger: Battery conditioning is off in the car's EV settings.";
+
     // ---- states (int so a logger can read them cheaply) --------------------
     public static final int ST_OFF = 0;         // switch off: parse only
     public static final int ST_IDLE = 1;        // no DC charger target
@@ -173,6 +188,9 @@ public final class PrecondCore {
     private String waitReason = "";
     /** why the last start attempt waited, as a short code for the EV log (see waitCode()); "" none */
     private String waitCode = "";
+    private Notice notice;
+    /** SETTING_OFF_NOTICE shown on this route */
+    private boolean settingNoticeShown;
 
     // published for other threads
     private volatile int pubState = ST_OFF;
@@ -191,6 +209,11 @@ public final class PrecondCore {
         this.vehicle = vehicle;
         this.journal = journal;
         this.logger = logger;
+    }
+
+    /** Where SETTING_OFF_NOTICE goes (null: nowhere). Same thread as the rest. */
+    public void setNotice(Notice n) {
+        notice = n;
     }
 
     public Config config() {
@@ -457,6 +480,17 @@ public final class PrecondCore {
         }
         if (enabled != 2) {
             waiting("setting_off:" + enabled, "battery conditioning setting not enabled (" + enabled + ")");
+            if (!settingNoticeShown) {
+                settingNoticeShown = true;
+                if (notice != null) {
+                    try {
+                        notice.show(SETTING_OFF_NOTICE);
+                        logger.log("notice: Battery conditioning setting is off");
+                    } catch (Exception e) {
+                        logger.log("notice failed: " + e);
+                    }
+                }
+            }
             return;
         }
         if (ready != 1) {
@@ -518,6 +552,7 @@ public final class PrecondCore {
         targetKw = -1;
         latched = false;
         startsThisRoute = 0;
+        settingNoticeShown = false;
         waitReason = "";
         waitCode = "";
         if (owned) {
