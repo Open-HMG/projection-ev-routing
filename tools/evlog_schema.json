@@ -366,6 +366,12 @@
       "desc": "Maps' planned charging time at that stop, s"
     },
     {
+      "name": "precond_wait",
+      "type": "string",
+      "pattern": "^[a-z_]{1,24}(:-?[0-9]{1,6})?$",
+      "desc": "why battery preconditioning is waiting, a code (no_distance, at_charger, too_far, start_limit, journal, status_unreadable, hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified); empty when not waiting"
+    },
+    {
       "name": "pack_max_c",
       "type": "number",
       "desc": "highest battery module temperature, \u00b0C"

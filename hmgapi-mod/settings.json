@@ -61,7 +61,7 @@
       "default": true,
       "title": "Precondition the battery on the way to a DC fast charger",
       "apply": "restart",
-      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
+      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off; then the head unit shows a notice once per charger route, so turn this off instead if you don't want it. Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
     },
     {
       "key": "precond_min_kw",
