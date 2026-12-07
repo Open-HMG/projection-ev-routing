@@ -480,7 +480,10 @@ public final class PrecondCore {
         }
         if (enabled != 2) {
             waiting("setting_off:" + enabled, "battery conditioning setting not enabled (" + enabled + ")");
-            if (!settingNoticeShown) {
+            // the notice only when the setting is all that's in the way: with the car not READY,
+            // the indicator unknown or the interface unchecked, a start wouldn't go out anyway,
+            // and the route's one notice is kept for when it would
+            if (!settingNoticeShown && ready == 1 && indicator == 0 && vehicle.compatible()) {
                 settingNoticeShown = true;
                 if (notice != null) {
                     try {

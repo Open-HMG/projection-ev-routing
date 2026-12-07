@@ -582,6 +582,31 @@ public final class PrecondTest {
         nr.ticks(10);
         check("not READY: no notice", nr.notices.isEmpty());
 
+        Rig offNr = new Rig();
+        offNr.v.enabled = 1;
+        offNr.v.ready = 0;
+        offNr.route(DC150, "C", 30000, 1200);
+        offNr.ticks(10);
+        check("setting off and not READY: waiting on the setting, no notice yet",
+                offNr.notices.isEmpty() && offNr.c.waitCode().equals("setting_off:1"));
+        offNr.v.ready = 1;
+        offNr.ticks(3);
+        check("... READY now, the setting the only thing in the way: the notice, once", offNr.notices.size() == 1);
+
+        Rig offInd = new Rig();
+        offInd.v.enabled = 1;
+        offInd.v.indicator = 2;
+        offInd.route(DC150, "C", 30000, 1200);
+        offInd.ticks(10);
+        check("setting off, indicator unknown: no notice", offInd.notices.isEmpty());
+
+        Rig offFw = new Rig();
+        offFw.v.enabled = 1;
+        offFw.v.compatible = false;
+        offFw.route(DC150, "C", 30000, 1200);
+        offFw.ticks(10);
+        check("setting off, interface not verified: no notice", offFw.notices.isEmpty());
+
         Rig none = new Rig();
         none.c.setNotice(null);
         none.v.enabled = 1;
