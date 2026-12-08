@@ -280,6 +280,98 @@ public final class ModTest {
         check("no nominal size, SOC 5%: too coarse to size, on", EvCar.notAnEvWeFit() == null);
     }
 
+    static void testBcmListener() throws Exception {
+        final String desc = "com.hkmc.bcm.IBCMListener";
+        final int driveModeTx = 0x11;
+
+        // Prime EvCar.driveMode()'s 60 s retry clock so subsequent driveMode()
+        // reads observe sDriveMode directly on the host without a car service.
+        EvCar.driveMode();
+
+        // Reproduce Android 4.4 KitKat's unattached Binder NPE (Stub.asInterface
+        // calls queryLocalInterface, which evaluates mDescriptor.equals(...)).
+        boolean rawThrewNpe = false;
+        try {
+            new android.os.Binder().queryLocalInterface(desc);
+        } catch (NullPointerException expected) {
+            rawThrewNpe = true;
+        }
+        check("unattached KitKat Binder throws NPE on queryLocalInterface", rawThrewNpe);
+
+        EvCar.BcmListener l = new EvCar.BcmListener(desc, driveModeTx);
+        check("BcmListener attaches descriptor", desc.equals(l.getInterfaceDescriptor()));
+        check("queryLocalInterface returns null without NPE (so Stub.asInterface wraps in Proxy)",
+                l.queryLocalInterface(desc) == null);
+
+        // INTERFACE_TRANSACTION
+        android.os.Parcel data = android.os.Parcel.obtain();
+        android.os.Parcel reply = android.os.Parcel.obtain();
+        check("INTERFACE_TRANSACTION handled",
+                l.transact(android.os.IBinder.INTERFACE_TRANSACTION, data, reply, 0));
+        check("INTERFACE_TRANSACTION writes descriptor", desc.equals(reply.readString()));
+        data.recycle();
+        reply.recycle();
+
+        // onDriveModeChanged(int): 2 (Sport) -> 3 (Eco) -> out-of-range -> -1
+        data = android.os.Parcel.obtain();
+        reply = android.os.Parcel.obtain();
+        data.writeInterfaceToken(desc);
+        data.writeInt(2);
+        check("onDriveModeChanged(2) handled", l.transact(driveModeTx, data, reply, 0));
+        reply.readException();
+        check("driveMode updated to 2 (Sport)", EvCar.driveMode() == 2);
+        data.recycle();
+        reply.recycle();
+
+        data = android.os.Parcel.obtain();
+        reply = android.os.Parcel.obtain();
+        data.writeInterfaceToken(desc);
+        data.writeInt(0x1ff);
+        check("out-of-range drive mode handled", l.transact(driveModeTx, data, reply, 0));
+        reply.readException();
+        check("out-of-range drive mode stored as -1", EvCar.driveMode() == -1);
+        data.recycle();
+        reply.recycle();
+
+        // Wrong interface token on driveModeTx: ignored without throwing, still replies cleanly
+        data = android.os.Parcel.obtain();
+        reply = android.os.Parcel.obtain();
+        data.writeInterfaceToken("wrong.Interface");
+        data.writeInt(3);
+        check("wrong interface token still answered cleanly", l.transact(driveModeTx, data, reply, 0));
+        reply.readException();
+        check("wrong interface token did not overwrite driveMode", EvCar.driveMode() == -1);
+        data.recycle();
+        reply.recycle();
+
+        // Callback with an `out byte[]` parameter (IBCMListener.onDigitalKeyDataChanged):
+        // caller writes interface token, leading args, and the out-array length as last int;
+        // proxy reads writeNoException() followed by byte[n].
+        data = android.os.Parcel.obtain();
+        reply = android.os.Parcel.obtain();
+        data.writeInterfaceToken(desc);
+        data.writeInt(7);   // event type
+        data.writeInt(32);  // out byte[] length
+        check("out byte[] callback handled", l.transact(0x24, data, reply, 0));
+        reply.readException();
+        byte[] outArr = reply.createByteArray();
+        check("out byte[] callback receives zero-filled byte[32] reply",
+                outArr != null && outArr.length == 32);
+        data.recycle();
+        reply.recycle();
+
+        // Ordinary callback whose last int exceeds MAX_OUT_ARRAY (64 KiB): no huge array written
+        data = android.os.Parcel.obtain();
+        reply = android.os.Parcel.obtain();
+        data.writeInterfaceToken(desc);
+        data.writeInt(100000);
+        check("large last-int callback handled", l.transact(0x12, data, reply, 0));
+        reply.readException();
+        check("no oversized byte[] appended past writeNoException()", reply.dataSize() == 4);
+        data.recycle();
+        reply.recycle();
+    }
+
     public static void main(String[] args) throws Exception {
         testWrites();
         testSensor();
@@ -288,6 +380,7 @@ public final class ModTest {
         testEvCheck();
         testLifecycle();
         testChargeCurve();
+        testBcmListener();
         // the two builds on one unit (HMG-API doesn't enforce their conflicts for hook-only mods)
         try {
             java.io.File st = java.io.File.createTempFile("state", ".json");

@@ -479,35 +479,77 @@ final class EvCar {
 
     /**
      * IBCMListener on the wire: only onDriveModeChanged(int) is read; every
-     * other callback (all void) is acknowledged and ignored. Runs on binder
-     * threads and only stores an int.
+     * other callback is acknowledged and ignored. Runs on binder threads and
+     * only stores an int.
      */
-    private static final class BcmListener extends Binder {
+    static final class BcmListener extends Binder {
+        private static final int MAX_OUT_ARRAY = 64 * 1024;
         private final String descriptor;
         private final int driveModeCode;
 
         BcmListener(String descriptor, int driveModeCode) {
             this.descriptor = descriptor;
             this.driveModeCode = driveModeCode;
+            // KitKat's Binder.queryLocalInterface (called by Stub.asInterface)
+            // throws NPE when mDescriptor is null; a null owner makes
+            // asInterface wrap this Binder in the car's own proxy.
+            attachInterface(null, descriptor);
         }
 
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
-            try {
-                if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+            if (code == INTERFACE_TRANSACTION) {
+                if (reply != null) {
+                    reply.writeString(descriptor);
+                }
+                return true;
+            }
+            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+                try {
                     if (code == driveModeCode) {
                         data.enforceInterface(descriptor);
                         int m = data.readInt();
                         sDriveMode = m >= 0 && m <= 0xff ? m : -1;
                     }
-                    if (reply != null) {
-                        reply.writeNoException();
-                    }
-                    return true;
+                } catch (Throwable t) {
+                    // malformed callback; still answer reply cleanly
                 }
+                if (reply != null) {
+                    try {
+                        answer(data, reply);
+                    } catch (Throwable t) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            try {
                 return super.onTransact(code, data, reply, flags);
             } catch (Throwable t) {
                 return false;
+            }
+        }
+
+        /**
+         * A callback with an `out` array (IBCMListener.onDigitalKeyDataChanged)
+         * sends only the array's length as its last int, and its proxy reads an
+         * array of that length back. Without one, the proxy throws inside
+         * BCMService and takes system_server down. Callbacks without an `out`
+         * array never read past writeNoException().
+         */
+        static void answer(Parcel data, Parcel reply) {
+            reply.writeNoException();
+            if (data == null) {
+                return;
+            }
+            int end = data.dataSize();
+            if (end < 4) {
+                return;
+            }
+            data.setDataPosition(end - 4);
+            int n = data.readInt();
+            if (n >= 0 && n <= MAX_OUT_ARRAY) {
+                reply.writeByteArray(new byte[n]);
             }
         }
     }
