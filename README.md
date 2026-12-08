@@ -38,7 +38,7 @@ This fork runs it as a mod for [HMG-API](https://github.com/VysseCodes/HMG-API),
 - An EV HMG-API has a hook map for, any region and software. Made for E-GMP: Hyundai Ioniq 5 (NEEV, NEEV23, NEEV23SE), Kia EV6 (CVEV) and Hyundai Ioniq 6 (CEEV). It also installs on Hyundai's and Kia's other EVs (Kona Electric `OSEV`, Niro EV `DE20EV` `DE22EV` `DEEVPBV` `SG2EV` `SG225EV`, Soul EV `SK3EV` `SK3EV21` `SK3EV22`, Ioniq Electric `AEPEEV`), which **start from E-GMP values and need time to learn the car** (see [Other EVs](#limits)). Hybrids, plug-in hybrids and gas cars aren't offered it. Which builds HMG-API maps: its supported cars list; another build: HMG-API's "Map this car from its files", then **Install anyway…**
 - [HMG-API](https://github.com/VysseCodes/HMG-API) 1.0.0 or newer, installed through [NEMESIS](https://github.com/xwtk/hmg_nemesis)
 - Preconditioning needs Maps' route data, which an Android Auto library patch hands over. Two builds, one or the other (each refuses the other):
-  - **`egmp-aa-ev`**: with HMG-API's **Wireless CarPlay + Android Auto** mod, 2.1.0 or newer, 2.x or 3.x (HMG-API won't load this build without it). The route data comes from the Wireless mod's turn-by-turn library patch (2.x), from Phone Turn-by-Turn (`projection-tbt`, which has it from Wireless 3.0 on), or else from this build's own copy of that patch, on the library builds listed for the standalone build below.
+  - **`egmp-aa-ev`**: with or without HMG-API's **Wireless CarPlay + Android Auto** mod (2.1.0 or newer, 2.x or 3.x; an optional requirement on HMG-API 2.0, a required one before 2.0). Without it, on a car with no Wi-Fi chip or wired only, Android Auto EV routing runs and the CarPlay half stays off: Apple Maps' EV routing needs the Wireless mod's shared CarPlay identity, until HMG-API has it. The route data comes from the Wireless mod's turn-by-turn library patch (2.x), from Phone Turn-by-Turn (`projection-tbt`, which has it from Wireless 3.0 on), or else from this build's own copy of that patch, on the library builds listed for the standalone build below.
   - **`egmp-aa-ev-standalone`**: without the Wireless mod: wired Android Auto, or the car's own wireless Android Auto. It carries the Wireless mod's route data patch itself ([credits](#credits)), on the library builds that patch exists for: US 260507 (Ioniq 5, EV6, Ioniq 6), the Canadian Ioniq 5's 260206, and the Ioniq 6's (US 260903, Canada). On another build everything but preconditioning runs. It stays off while a Wireless mod before 3.0 is on (it would take that mod's patch): use `egmp-aa-ev` then. Beside Phone Turn-by-Turn (`projection-tbt`) it runs and leaves the route data patch to that mod ([hmgapi-mod/route/](hmgapi-mod/route/README.md)).
 - The energy model needs an Android Auto library build the mod can patch: the two it ships a patch for (`48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), or, with an HMG-API newer than 1.1.0-rc.2, any build whose code at the three patch places is the same, which HMG-API finds on the unit (see [Limits](#limits)). Elsewhere preconditioning, live battery data and the EV logs still run
 
@@ -154,7 +154,9 @@ sh tools/build_release.sh v0.2.0           # USB release zip
   half's `carplay_ev` (on) and its `battery_capacity_wh_override`, the CarPlay mod's own key.
   Its bridge and profiles go on by model (`parts`, `patches.json`), only with `carplay_ev` on.
   The standalone build stays Android Auto only (the CarPlay half needs the Wireless mod's
-  CarPlay identification API, which only a mod that requires it can use). The iAP2 hook
+  CarPlay identification API, which only a mod that requires it can use). The full build's
+  requirement is optional: without the Wireless mod (`HmgApiEntry.identityHere`) the CarPlay
+  half stays off and says so, and the Android Auto half runs alone. The iAP2 hook
   points aren't declared in `mod.json`: HMG-API turns all of a mod's hooks off where one
   declared point is missing, and the Korean EV6's map lacks `iap2.service.on_destroy`; the
   CarPlay half checks them itself.
@@ -175,7 +177,9 @@ decisions below.
   with it. HMG-API can't yet say "either of these mods", so the switch has to happen in
   one release.
 - **The CarPlay half and Wireless 3.0.** It uses the Wireless mod's shared CarPlay
-  identity, which stays in that mod. Its requirement here now allows Wireless 3.x
+  identity, which stays in that mod for now. Moving it into HMG-API (so wired-only CarPlay
+  gets it, and a mod can take it over to try improvements) is proposed; then the CarPlay
+  half needs no other mod. Its requirement here now allows Wireless 3.x
   (`>=2.2.0-rc.4 <4.0.0-0`, was `<3.0.0`), and its HMG-API range allows 2.x
   (`>=1.1.0-rc.3 <3.0.0-0`, was `<2.0.0`). Those ranges and `mod.json`'s `repo` link are
   the only changes made to `carplay/` in this repository.

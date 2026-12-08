@@ -10,9 +10,16 @@
   ],
   "license": "AGPL-3.0 AND GPL-3.0-or-later",
   "repo": "https://github.com/Open-HMG/projection-ev-routing",
-  "description": "Needs the Wireless CarPlay + Android Auto mod 2.x. EV routing in Google Maps (battery, charge curves, EV plugs, DC preconditioning) and Apple Maps (CarPlay). Built for E-GMP; other EVs learn.",
-  "requires": ["wireless-carplay-aa >=2.1.0 <4.0.0-0"],
-  "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing"],
+  "description": "EV routing in Google Maps (battery, charge curves, EV plugs, DC preconditioning) and Apple Maps (CarPlay, with the Wireless CarPlay + Android Auto mod). Built for E-GMP; other EVs learn.",
+  "requires": [
+    {
+      "id": "wireless-carplay-aa",
+      "version": ">=2.1.0 <4.0.0-0",
+      "optional": true,
+      "adds": "CarPlay EV routing (its shared CarPlay identity tells the iPhone the car is an EV)"
+    }
+  ],
+  "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing", "wireless-carplay-aa <2.1.0"],
   "replaces": ["egmp-carplay-ev-routing <1.0.0"],
   "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model", "hmgapi.egmp-carplay-ev-routing", "carplay.ev-routing"],
   "system": {

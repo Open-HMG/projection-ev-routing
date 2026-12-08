@@ -129,7 +129,7 @@
       "default": true,
       "title": "EV routing for Apple Maps (CarPlay)",
       "apply": "restart",
-      "description": "Apple Maps' EV routing through CarPlay (the CarPlay half, formerly the E-GMP CarPlay EV Routing mod): battery level, charging stops and charge times. Ioniq 5, Ioniq 6 and EV6 only, with the Wireless CarPlay + Android Auto mod 2.2.0-rc.4 or newer. After the first Android Auto use it plans with what this mod has learned about the car (usable capacity, DC charge curve); until then with the bundled profile. On iPhone, add the car in Apple Maps (profile picture, Vehicles) after re-pairing. Apply changes and reboot after changing it."
+      "description": "Apple Maps' EV routing through CarPlay (the CarPlay half, formerly the E-GMP CarPlay EV Routing mod): battery level, charging stops and charge times. Ioniq 5, Ioniq 6 and EV6 only, and only with the Wireless CarPlay + Android Auto mod 2.2.0-rc.4 or newer (its shared CarPlay identity tells the iPhone the car is an EV); without it, Android Auto EV routing still runs. After the first Android Auto use it plans with what this mod has learned about the car (usable capacity, DC charge curve); until then with the bundled profile. On iPhone, add the car in Apple Maps (profile picture, Vehicles) after re-pairing. Apply changes and reboot after changing it."
     },
     {
       "key": "battery_capacity_wh_override",

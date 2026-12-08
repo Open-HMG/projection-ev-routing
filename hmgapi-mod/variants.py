@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The mod's two builds, from hmgapi-mod/mod.json and settings.json:
 
-  egmp-aa-ev             as written: requires the Wireless CarPlay + Android Auto mod, whose
-                         CarPlay identification API the CarPlay half (carplay/) needs; 2.x
-                         or 3.x. Maps' route data (battery preconditioning): Wireless 2.x's
-                         turn-by-turn library patch, Phone Turn-by-Turn's (3.x), or else
+  egmp-aa-ev             as written: the Wireless CarPlay + Android Auto mod (2.x or 3.x) is an
+                         optional requirement. With it, the CarPlay half (carplay/) runs on its
+                         CarPlay identification API; without it (no Wi-Fi chip, wired only), the
+                         Android Auto half runs alone. On HMG-API before 2.0 an optional
+                         requirement is a plain one. Maps' route data (battery preconditioning):
+                         Wireless 2.x's turn-by-turn library patch, Phone Turn-by-Turn's, or else
                          its own copy of that patch, as the standalone build carries.
   egmp-aa-ev-standalone  no Wireless mod: wired Android Auto or the car's own wireless
                          Android Auto. Everything, preconditioning included where it has the
@@ -37,7 +39,7 @@ def standalone(mod, settings):
     # HMG-API prefixes the mod's own log lines with its id
     mod["logs"] = dict(mod["logs"], match=["[%s]" % STANDALONE])
     # no CarPlay half: it needs the Wireless mod's CarPlay identification API, which only a
-    # mod that requires the Wireless mod can use (HmgApiEntry.carPlayHalf)
+    # mod that (optionally) requires the Wireless mod can use (HmgApiEntry.carPlayHalf)
     mod["name"] = mod["name"].replace(" and CarPlay", "")
     mod.pop("replaces", None)
     mod.pop("parts", None)

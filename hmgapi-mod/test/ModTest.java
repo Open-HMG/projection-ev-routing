@@ -326,6 +326,22 @@ public final class ModTest {
                     + "\"projection-tbt\": {\"enabled\": true}}}").getBytes("UTF-8"));
             check("projection-tbt alone (wired car): the standalone one runs", !HmgApiEntry.standDown("egmp-aa-ev-standalone", st));
             check("... and yields its route patch", HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));
+            // Wireless is the full build's optional requirement: the CarPlay half needs it, Android Auto doesn't
+            check("... the full build alone with it (no Wireless): no CarPlay identity, the CarPlay half stays off",
+                    !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true, \"version\": \"3.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 3.0.0 on: the CarPlay half runs", HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": false, \"version\": \"3.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 3.0.0 turned off: the CarPlay half stays off", !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true, \"version\": \"4.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 4.0.0 (out of the range): the CarPlay half stays off", !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true}}}").getBytes("UTF-8"));
+            check("Wireless on, no version in the state: taken as here", HmgApiEntry.identityHere(st));
+            check("no state file: taken as here (HMG-API checks the requirement)", HmgApiEntry.identityHere(new java.io.File(st.getPath() + ".none")));
             java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev-standalone\": {\"enabled\": true}, "
                     + "\"projection-tbt\": {\"enabled\": false}}}").getBytes("UTF-8"));
             check("projection-tbt off: nothing to yield to", !HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));
