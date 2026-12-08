@@ -276,24 +276,27 @@ public final class HmgApiEntry extends ModEntry {
 
     /** the Wireless versions the full build's optional requirement names (mod.json) */
     static final String WIRELESS_RANGE = ">=2.1.0 <4.0.0-0";
+    /** CarPlay Identity: the CarPlay identification API as a mod of its own (the full build's other optional requirement) */
+    static final String IDENTITY = "carplay-identity", IDENTITY_RANGE = ">=1.0.0-beta.1 <2.0.0-0";
 
     /**
-     * Whether the Wireless mod the CarPlay half needs is here: on, and in the optional
-     * requirement's range. Without it (a unit with no Wi-Fi chip, wired Android Auto only)
-     * the CarPlay half stays off and the Android Auto half runs alone. No state, or no
-     * version in it: taken as here (HMG-API before 2.0 makes the requirement a plain one,
-     * and the CarPlay half's own checks still apply). Its shared CarPlay identity is
-     * planned to move into HMG-API itself; until then the iPhone is told the car is an EV
-     * only through the Wireless mod.
+     * Whether a mod with the CarPlay identification API the CarPlay half needs is here: CarPlay
+     * Identity, or the Wireless mod (2.2 has it built in), on and in the optional requirement's
+     * range. Neither needs a Wi-Fi chip for this. Without one (an Android phone only) the
+     * CarPlay half stays off and the Android Auto half runs alone. No state, or no version in
+     * it: taken as here (the CarPlay half's own checks still apply).
      */
     static boolean identityHere(java.io.File state) {
         if (!state.isFile()) return true;
-        java.util.Map<?, ?> w = modIn(state, WIRELESS);
-        if (w == null || !Boolean.TRUE.equals(w.get("enabled"))) return false;
-        Object v = w.get("version");
+        return providerHere(modIn(state, IDENTITY), IDENTITY_RANGE) || providerHere(modIn(state, WIRELESS), WIRELESS_RANGE);
+    }
+
+    static boolean providerHere(java.util.Map<?, ?> m, String range) {
+        if (m == null || !Boolean.TRUE.equals(m.get("enabled"))) return false;
+        Object v = m.get("version");
         if (!(v instanceof String)) return true;
         try {
-            return hmgapi.engine.Version.satisfies((String) v, WIRELESS_RANGE);
+            return hmgapi.engine.Version.satisfies((String) v, range);
         } catch (RuntimeException e) {
             return true;
         }
@@ -311,8 +314,9 @@ public final class HmgApiEntry extends ModEntry {
             return;
         }
         if (!identityHere(STATE)) {
-            mod.log("CarPlay EV routing is off: it needs the Wireless CarPlay + Android Auto mod (" + WIRELESS_RANGE
-                    + ") for its shared CarPlay identity. Android Auto EV routing runs without it");
+            mod.log("CarPlay EV routing is off: it needs the CarPlay Identity mod (" + IDENTITY + ") for its shared CarPlay"
+                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2, which has it built in). Android Auto EV routing"
+                    + " runs without it");
             return;
         }
         try {

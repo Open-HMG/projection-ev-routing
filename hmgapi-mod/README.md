@@ -68,10 +68,10 @@ sh hmgapi-mod/build.sh ~/hmg-keys/egmp.key
 1. **Remove the NEMESIS build first** (NEMESIS Manager → `aa.ev.model` → uninstall,
    reboot), and HMG Leafia Plus: both replace the files HMG-API hooks, and two energy
    models would go to Maps.
-2. HMG-API 1.0.0 or newer. The **Wireless CarPlay + Android Auto** mod (2.1.0 or newer) is
-   optional on HMG-API 2.0 (required before 2.0): CarPlay EV routing needs it; Android Auto
-   EV routing doesn't (the route data comes from Wireless 2.x, Phone Turn-by-Turn, or this
-   mod's own library patch).
+2. HMG-API 2.0 or newer (the standalone build: 1.0.0 or newer). For CarPlay EV routing,
+   **CarPlay Identity** (`carplay-identity`), or the **Wireless CarPlay + Android Auto** mod 2.2,
+   which has it built in. Android Auto EV routing needs neither (the route data comes from
+   Wireless 2.x, Phone Turn-by-Turn, or this mod's own library patch).
 3. Hook map: the EV6 US 260507 and Ioniq 6 US 260903 maps are verified; the others
    still need the on-car check. In the HMG-API app's **Settings**, tap **Check the map on this car**
    (hooks run once it passes and the head unit restarts), or turn on **Try unchecked

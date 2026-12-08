@@ -24,6 +24,11 @@ FULL=$REPO/build/mod/egmp-aa-ev
 SOLO=$REPO/build/mod/egmp-aa-ev-standalone
 [ -f "$FULL/hooks.jar" ] && [ -f "$SOLO/hooks.jar" ] || { echo "build the mods first: sh hmgapi-mod/build.sh"; exit 1; }
 CP=$HMGAPI_SDK/lib/hmgapi-engine.jar
+# The full build needs HMG-API 2.0 (its optional requirements: HMG-API before 2.0 reads them
+# as plain ones, and its two CarPlay identity providers conflict). With an SDK whose engine
+# is older, its plans are refused, so only that refusal and what needs no plan are checked.
+ENGINE_V=$(javap -cp "$CP" -constants hmgapi.engine.Engine | sed -n 's/.*HMGAPI_VERSION = "\(.*\)";/\1/p')
+case "$ENGINE_V" in [01].*) OLD20=1 ;; *) OLD20=0 ;; esac
 T=$(mktemp -d); D=$(mktemp -d)
 trap 'rm -rf "$T" "$D"' EXIT
 fail=0
@@ -123,6 +128,13 @@ check_mod() {
     MOD=$1; KIND=$2
     ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$MOD/mod.json")
     echo "=== $ID"
+    if [ $KIND = full ] && [ $OLD20 = 1 ]; then
+        P=NEEV23.USA.0000.V015.012.260507
+        unit $P "$MOD" "$WIRELESS"
+        eng plan
+        has "$P: below HMG-API 2.0 (this SDK's engine is $ENGINE_V) the full build is refused" "needs HMG-API >=2.0.0-0" "$out"
+        echo "skip  $ID's plan checks: they need HMG-API 2.0's engine (HMGAPI_SDK with one)"
+    else
     if [ $KIND = full ]; then
         for P in $OTHER; do
             unit $P "$MOD" "$WIRELESS"
@@ -193,6 +205,7 @@ check_mod() {
         hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \
             "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("replaces"), m.get("parts"), [s["key"] for s in json.load(open(sys.argv[2]))["settings"]])' "$MOD/mod.json" "$MOD/settings.json")"
     fi
+    fi
     # which cars the mod is for (mod.json "system"), by HMG-API's own check: every EV
     # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric),
     # any region and firmware. Whether it
@@ -209,10 +222,12 @@ check_mod() {
     has "a K5 Hybrid: not for this car" "needs model" "$(sys DL3HEV.USA.0000.V015.012.260507)"
     has "a Niro Hybrid: not for this car" "needs model" "$(sys SG2HEV.USA.0000.V015.012.260507)"
     has "a Niro Plug-in Hybrid: not for this car" "needs model" "$(sys SG2PHEV.USA.0000.V015.012.260507)"
-    P=NEEV23.USA.0000.V017.001.261201
-    if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
-    eng plan
-    has "$P: no map yet, so its hooks are off" "$ID won't load" "$out"
+    if [ $KIND = standalone ] || [ $OLD20 = 0 ]; then
+        P=NEEV23.USA.0000.V017.001.261201
+        if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
+        eng plan
+        has "$P: no map yet, so its hooks are off" "$ID won't load" "$out"
+    fi
 
     # every hook point the mod declares is in each car's map (the "all hooks are there" check)
     for m in $(for c in "$HMGAPI_MAPS"/*/*/*/*/car.json; do dirname "$c"; done); do
@@ -288,6 +303,7 @@ eng plan
 # (the fake unit has no Wi-Fi chip, so the Wireless mod itself reports it doesn't fit: not a conflict)
 hasnt "standalone beside the Wireless mod: no conflict" "conflict" "$out"
 
+if [ $OLD20 = 0 ]; then
 echo "=== Wireless 3.0"
 # Wireless 3.0 moves its turn-by-turn library patch (Maps' route data) to projection-tbt: the
 # full build carries that patch too (merged with the energy model's, as the standalone build),
@@ -304,5 +320,14 @@ eng plan
 hasnt "full build beside Wireless 3.0.0-beta.1: loads" "egmp-aa-ev won't load" "$out"
 has "... its route data recipes listed first" "ev-sensor-route" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0].split("/")[-1].rsplit("-",1)[0])' "$FULL/mod.json")"
 
-echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"
+echo "=== no Wireless mod (no Wi-Fi chip, wired only)"
+# HMG-API 2.0 loads the full build without its optional requirements: Android Auto runs, and
+# the CarPlay half stays off unless CarPlay Identity or Wireless 2.2 is on (ModTest)
+unit $P "$FULL"
+eng plan
+hasnt "full build alone: loads" "egmp-aa-ev won't load" "$out"
+has "... says it runs without them" "optional" "$out"
+fi
+
+[ -f "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt" ] && { echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"; }
 exit $fail

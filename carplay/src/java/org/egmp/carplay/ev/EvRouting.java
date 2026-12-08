@@ -35,14 +35,22 @@ public final class EvRouting extends ModEntry {
         try {int wh=Integer.parseInt(value);if(wh>0)return wh;}catch(NumberFormatException ignored){}
         throw new IllegalArgumentException("invalid battery_capacity_wh_override="+value);
     }
+    /** the mods that publish the CarPlay identification API, in the order asked: CarPlay Identity,
+     *  then Wireless 2.2 (which has it built in; the two conflict, so at most one is loaded) */
+    static final String[] IDENTITY_PROVIDERS={"carplay-identity","wireless-carplay-aa"};
     private static CarPlayIdentification identityApi(ModContext mod) {
-        Object published=mod.use("wireless-carplay-aa",CarPlayIdentification.SERVICE);
-        if(!(published instanceof CarPlayIdentification)){
-            mod.log("CarPlayEV: wireless-carplay-aa did not publish "+CarPlayIdentification.SERVICE
-                +"; continuing without the vehicle identity contribution");
-            return null;
+        for(String provider:IDENTITY_PROVIDERS){
+            Object published;
+            try{published=mod.use(provider,CarPlayIdentification.SERVICE);}
+            catch(RuntimeException e){published=null;}   // listed but not loaded (an optional requirement)
+            if(published instanceof CarPlayIdentification){
+                mod.log("CarPlayEV: CarPlay identification from "+provider);
+                return (CarPlayIdentification)published;
+            }
         }
-        return (CarPlayIdentification)published;
+        mod.log("CarPlayEV: neither carplay-identity nor wireless-carplay-aa published "+CarPlayIdentification.SERVICE
+            +"; continuing without the vehicle identity contribution");
+        return null;
     }
     private static CarPlayIdentification.VehicleIdentity vehicleIdentity(JSONObject profile) throws Exception {
         String name=profile.getJSONObject("vehicle").getString("display_name");

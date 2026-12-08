@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The mod's two builds, from hmgapi-mod/mod.json and settings.json:
 
-  egmp-aa-ev             as written: the Wireless CarPlay + Android Auto mod (2.x or 3.x) is an
-                         optional requirement. With it, the CarPlay half (carplay/) runs on its
-                         CarPlay identification API; without it (no Wi-Fi chip, wired only), the
-                         Android Auto half runs alone. On HMG-API before 2.0 an optional
-                         requirement is a plain one. Maps' route data (battery preconditioning):
+  egmp-aa-ev             as written, HMG-API 2.0 or newer: CarPlay Identity (carplay-identity) and
+                         the Wireless CarPlay + Android Auto mod (2.x or 3.x) are optional
+                         requirements. With either one's CarPlay identification API the CarPlay
+                         half (carplay/) runs; without (no iPhone), the Android Auto half runs
+                         alone. Neither needs a Wi-Fi chip for this mod. The 2.0 floor is because
+                         HMG-API before 2.0 reads an optional requirement as a plain one, and the
+                         two providers conflict. Maps' route data (battery preconditioning):
                          Wireless 2.x's turn-by-turn library patch, Phone Turn-by-Turn's, or else
                          its own copy of that patch, as the standalone build carries.
   egmp-aa-ev-standalone  no Wireless mod: wired Android Auto or the car's own wireless
@@ -34,6 +36,8 @@ def standalone(mod, settings):
     mod["description"] = ("Wired or the car's own wireless Android Auto. Google Maps EV routing: battery, "
                           "charge curves, EV plugs, DC preconditioning. Built for E-GMP; other EVs learn as they go.")
     mod.pop("requires", None)
+    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x
+    mod["hmgapi"] = ">=1.0.0"
     mod["conflicts"] = ["egmp-aa-ev"]
     mod["nemesis_conflicts"] = ["hmgapi.egmp-aa-ev", "aa.ev.model"]
     # HMG-API prefixes the mod's own log lines with its id
