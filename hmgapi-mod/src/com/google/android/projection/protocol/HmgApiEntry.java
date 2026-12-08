@@ -258,14 +258,54 @@ public final class HmgApiEntry extends ModEntry {
         return on("live_data");
     }
 
-    /** The mod's library recipes, while its folder is readable (the zygote runs as root). */
+    // ---- the CarPlay half (carplay/, org.egmp.carplay.ev.EvRouting) -----------------
+
+    /** the CarPlay half's entry, in the full build with "carplay_ev" on; null otherwise */
+    static volatile ModEntry sCarPlay;
+    static final String CARPLAY_ENTRY = "org.egmp.carplay.ev.EvRouting";
+
+    /**
+     * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs
+     * the Wireless mod's CarPlay identification API, which only a mod that requires the
+     * Wireless mod can use), with the "carplay_ev" setting on.
+     */
+    static boolean carPlayHalf(String id, boolean setting) {
+        return FULL.equals(id) && setting;
+    }
+
+    /**
+     * The mod's library recipes, while its folder is readable (the zygote runs as root);
+     * then the CarPlay half's own zygote work (its vehicle profile, the Wireless mod's
+     * identification API). Either half failing never stops the other.
+     */
     @Override
     public void zygoteInit(ModContext mod) {
         NativeCheck.load(new java.io.File(mod.dir, "recipes"), mod.id);
+        if (!carPlayHalf(mod.id, mod.settingBoolean("carplay_ev", true))) {
+            return;
+        }
+        try {
+            ModEntry e = (ModEntry) Class.forName(CARPLAY_ENTRY).newInstance();
+            e.zygoteInit(mod);
+            sCarPlay = e;
+        } catch (Throwable t) {
+            // no profile for this model (mod.json parts), a Wireless mod before 2.2.0-rc.4
+            // (no CarPlay identification API), ...: Android Auto is unaffected
+            mod.error("CarPlay EV routing off on this unit: " + t, null);
+        }
     }
 
     @Override
     public void appLoaded(final ModContext mod, final LoadedApp app) {
+        ModEntry cp = sCarPlay;
+        if (cp != null && !GPM.equals(app.packageName)) {
+            try {
+                cp.appLoaded(mod, app);   // it picks its own app (com.tcc.iap2server)
+            } catch (Throwable t) {
+                mod.error("CarPlay EV routing", t);
+            }
+            return;
+        }
         if (!GPM.equals(app.packageName) || !GPM.equals(app.processName)) {
             return;
         }
@@ -570,6 +610,14 @@ public final class HmgApiEntry extends ModEntry {
 
     @Override
     public void onEnabled(ModContext mod, boolean enabled) {
+        ModEntry cp = sCarPlay;
+        if (cp != null) {
+            try {
+                cp.onEnabled(mod, enabled);
+            } catch (Throwable t) {
+                mod.error("CarPlay EV routing", t);
+            }
+        }
         if (!enabled) {
             EvModelSender.stop();
             LiveData.stop();

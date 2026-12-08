@@ -3,14 +3,15 @@
 
   egmp-aa-ev             as written: requires the Wireless CarPlay + Android Auto mod, whose
                          Android Auto library patch hands over Maps' route data, which
-                         battery preconditioning needs.
+                         battery preconditioning needs, and whose CarPlay identification API
+                         the CarPlay half (carplay/) needs.
   egmp-aa-ev-standalone  no Wireless mod: wired Android Auto or the car's own wireless
                          Android Auto. Everything, preconditioning included where it has the
                          route data: it carries the Wireless mod's turn-by-turn library
                          recipes itself (hmgapi-mod/route/, credited there), each merged with
                          the energy model's recipe for the same library build, since HMG-API
-                         applies one recipe per library for a mod. No "requires". Each
-                         conflicts with the other.
+                         applies one recipe per library for a mod. No "requires", and so no
+                         CarPlay half. Each conflicts with the other.
 
   variants.py <full|standalone> <out dir>    writes mod.json and settings.json there
 """
@@ -18,6 +19,8 @@ import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = "egmp-aa-ev-standalone"
+# the CarPlay half's settings (the full build only)
+CARPLAY_SETTINGS = ("carplay_ev", "battery_capacity_wh_override")
 
 
 def standalone(mod, settings):
@@ -32,8 +35,19 @@ def standalone(mod, settings):
     mod["nemesis_conflicts"] = ["hmgapi.egmp-aa-ev", "aa.ev.model"]
     # HMG-API prefixes the mod's own log lines with its id
     mod["logs"] = dict(mod["logs"], match=["[%s]" % STANDALONE])
+    # no CarPlay half: it needs the Wireless mod's CarPlay identification API, which only a
+    # mod that requires the Wireless mod can use (HmgApiEntry.carPlayHalf)
+    mod["name"] = mod["name"].replace(" and CarPlay", "")
+    mod.pop("replaces", None)
+    mod.pop("parts", None)
+    mod["hooks"] = dict(mod["hooks"], points={p: m for p, m in mod["hooks"]["points"].items() if not p.startswith("iap2.")})
+    mod["logs"] = dict(mod["logs"], tags=[t for t in mod["logs"]["tags"] if t != "CarPlayEV"])
+    mod["authors"] = [a for a in mod["authors"] if "CarPlay" not in a]
+    mod["license"] = "AGPL-3.0"
     keep = []
     for s in settings["settings"]:
+        if s["key"] in CARPLAY_SETTINGS:
+            continue
         if s["key"] == "preconditioning":
             old = "Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
             assert old in s["description"], "settings.json preconditioning text changed: update variants.py"

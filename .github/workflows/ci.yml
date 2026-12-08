@@ -1,6 +1,7 @@
 # Builds and tests both halves on every push and pull request:
-#   hmgapi-mod  the Android Auto mod's two builds, with the HMG-API mod SDK hmgapi-sdk.json
-#               pins and the same Wireless mod as the release workflow
+#   hmgapi-mod  the mod's two builds (egmp-aa-ev with the CarPlay half, and the standalone
+#               build), with the HMG-API mod SDK hmgapi-sdk.json pins and the same Wireless
+#               mod as the release workflow
 #   carplay     the CarPlay mod (carplay/), against the HMG-API source of that same release and
 #               the same Wireless mod, signed with a throwaway key (tools/carplay-ci.sh): its
 #               releases are signed with its own author key, outside this repository
@@ -44,6 +45,9 @@ jobs:
 
       - name: The HMG-API mod SDK (hmgapi-sdk.json) and its hook maps
         run: sh hmgapi-mod/sdk.sh | sed 's/; export.*//' >> "$GITHUB_ENV"
+
+      - name: clang and lld (the CarPlay half's JNI bridge)
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang lld >/dev/null
 
       - name: Build and test
         env:

@@ -6,16 +6,20 @@ Genesis Gen5W head units with [HMG-API](https://github.com/Open-HMG/HMG-API):
 | | Android Auto (Google Maps) | CarPlay (Apple Maps) |
 |---|---|---|
 | Where | this folder (`hmgapi-mod/`, `gpm-ev/`, `tools/`, `docs/`) | [`carplay/`](carplay/README.md) |
-| Mod id | `egmp-aa-ev`, `egmp-aa-ev-standalone` | `egmp-carplay-ev-routing` |
+| Mod id | `egmp-aa-ev`, `egmp-aa-ev-standalone` | `egmp-aa-ev` from 0.9.0 (was `egmp-carplay-ev-routing`) |
 | From | [egmp-aa-ev-hmg-api](https://github.com/Open-HMG/projection-ev-routing) (AwsomeFox), a fork of [egmp-aa-ev-feat](https://github.com/willemcvu/egmp-aa-ev-feat) (willemcvu) | [egmp-carplay-ev-routing](https://github.com/isaacwisdom/egmp-carplay-ev-routing) (Isaac Wisdom) |
 | Battery % on arrival, charging stops | ✅ | ✅ |
 | Battery preconditioning on the way to a fast charger | ✅ | not yet (no signal found from Apple Maps) |
 | Licence | AGPL-3.0 | GPL-3.0-or-later |
 
-> **Status: the two projects are side by side here, each with its full history, and still
-> build and install as separate mods.** Nothing in either changed in the move except one
-> version range (below). Making them one mod with one settings page is the next step
-> ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)).
+> **Status: one mod, in progress ([#42](https://github.com/Open-HMG/projection-ev-routing/issues/42)).**
+> From 0.9.0, `egmp-aa-ev` carries the CarPlay half too (one `mod.json`, one settings page),
+> and the CarPlay half plans with what the Android Auto half learns about the car
+> ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)). It replaces
+> `egmp-carplay-ev-routing`: HMG-API's catalogue offers it to that mod's owners once it
+> understands `"replaces"` ([HMG-API #543](https://github.com/Open-HMG/HMG-API/pull/543)),
+> carrying the **Battery capacity** setting over; installed by hand, remove the CarPlay mod
+> first (the two never run together). `carplay/` still builds the CarPlay mod alone, too.
 
 The rest of this page is the Android Auto mod's; the CarPlay mod's own page is
 [carplay/README.md](carplay/README.md).
@@ -142,11 +146,27 @@ sh tools/build_release.sh v0.2.0           # USB release zip
 
 ## Roadmap for the combined mod
 
-- **One mod for both phones.** One `mod.json` whose entry class hands each app to the
-  Android Auto or CarPlay half, one settings page, one release. Each half already turns
-  itself off on a car it doesn't know.
-- **One source of car data.** Both halves read the same battery values (state of charge,
-  capacity, temperatures) in their own way today.
+[#42](https://github.com/Open-HMG/projection-ev-routing/issues/42) tracks it. Done, off the car only:
+
+- **One mod for both phones** (0.9.0). `egmp-aa-ev`'s entry (`HmgApiEntry`) hands GPM to the
+  Android Auto half and the iAP2 service (`com.tcc.iap2server`) to the CarPlay half
+  (`carplay/src/java`, `EvRouting`), each failing alone. One settings page: the CarPlay
+  half's `carplay_ev` (on) and its `battery_capacity_wh_override`, the CarPlay mod's own key.
+  Its bridge and profiles go on by model (`parts`, `patches.json`), only with `carplay_ev` on.
+  The standalone build stays Android Auto only (the CarPlay half needs the Wireless mod's
+  CarPlay identification API, which only a mod that requires it can use). The iAP2 hook
+  points aren't declared in `mod.json`: HMG-API turns all of a mod's hooks off where one
+  declared point is missing, and the Korean EV6's map lacks `iap2.service.on_destroy`; the
+  CarPlay half checks them itself.
+- **One source of car data.** The relay service keeps what the Android Auto half learns
+  (capacity, road load scale, DC charge curve) and the preconditioning journal, for both
+  halves' processes. The CarPlay half's charging contract is the DC curve Google Maps gets,
+  at the learned capacity; its current energy is the BMS available energy; its altitude
+  figures come from the model's mass and drivetrain loss ([carplay/docs/CONTRACTS.md](carplay/docs/CONTRACTS.md)).
+
+Still open: Apple's consumption positions (research), learning DC curves and preconditioning
+from iPhone drives (a car with an iPhone; a charger signal from Apple Maps), and the
+decisions below.
 - **Route data from the Phone Turn-by-Turn mod.** The full Android Auto build needs Maps'
   route data, which the Wireless mod's turn-by-turn library patch provides today
   (`"requires": ["wireless-carplay-aa >=2.1.0"]`). That patch is moving to
@@ -193,4 +213,4 @@ The standalone build's route data patch is the turn-by-turn library recipes of t
 
 ## License
 
-The Android Auto half and everything outside `carplay/` is [AGPL-3.0](LICENSE), the same as HMG-API. `carplay/` stays GPL-3.0-or-later ([carplay/LICENSE](carplay/LICENSE)); the two can be combined in one work (GPLv3 section 13), each part under its own licence. `third_party/lpatch` stays GPL-3.0 (its own [LICENSE](third_party/lpatch/LICENSE)), which the AGPL allows combining with.
+The Android Auto half and everything outside `carplay/` is [AGPL-3.0](LICENSE), the same as HMG-API. `carplay/` stays GPL-3.0-or-later ([carplay/LICENSE](carplay/LICENSE)); the two can be combined in one work (GPLv3 section 13), each part under its own licence. The combined mod says so for now (`"license": "AGPL-3.0 AND GPL-3.0-or-later"`, both licence texts in the package); one licence for the whole is the owners' decision. `third_party/lpatch` stays GPL-3.0 (its own [LICENSE](third_party/lpatch/LICENSE)), which the AGPL allows combining with.

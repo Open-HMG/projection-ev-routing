@@ -127,7 +127,7 @@ check_mod() {
         for P in $OTHER; do
             unit $P "$MOD" "$WIRELESS"
             eng plan
-            hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' || true)"
+            hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' | grep -v ': part [a-z0-9]* left out: ' || true)"
             r=$(echo "$out" | grep "$ID won't load" || true)
             case "$r" in
                 "") echo "ok    $P: hooks load (the Wireless mod runs here)" ;;
@@ -143,7 +143,7 @@ check_mod() {
         if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
         eng plan
         has "$P: plan runs" "$ID" "$out"
-        hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' || true)"
+        hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' | grep -v ': part [a-z0-9]* left out: ' || true)"
         # (the conditioning command's own description says when a start is refused)
         hasnt "$P: hooks not refused" "refused" "$(echo "$out" | grep -v '^vehicle ' || true)"
         hasnt "$P: hooks load" "won't load" "$out"
@@ -156,8 +156,43 @@ check_mod() {
         # both builds precondition: the standalone one with its own route data patch
         has "$P: conditioning command" "conditioning" "$out"
         has "$P: relay service" "relay" "$out"
+        if [ $KIND = full ]; then
+            # the CarPlay half's files (mod.json parts, patches.json): its four models only, each with its profile
+            case $P in
+                NEEV23.*|NEEV.*) want=hyundai/ioniq-5 ;;
+                CVEV.*) want=kia/ev6 ;;
+                CEEV.*) want=hyundai/ioniq-6 ;;
+                *) want= ;;
+            esac
+            if [ -n "$want" ]; then
+                has "$P: the CarPlay half's bridge" "/system/lib/libcarplayev.so [$ID]" "$out"
+                has "$P: its ${want#*/} profile" "/system/etc/carplay.ev-routing/profile.json [$ID] -> $(md5of carplay/vehicles/$want/profiles.json)" "$out"
+            else
+                hasnt "$P: no CarPlay files on another model" "libcarplayev" "$out"
+            fi
+        else
+            hasnt "$P: no CarPlay half in the standalone build" "libcarplayev" "$out"
+        fi
         echo "$out" > "$T/plan-$ID-$P.txt"
     done
+    if [ $KIND = full ]; then
+        P=NEEV23.USA.0000.V015.012.260507
+        unit $P "$MOD" "$WIRELESS"
+        echo '{"carplay_ev": false}' > "$R/data/hmgapi/settings/$ID.json"
+        eng plan
+        hasnt "$P: CarPlay EV routing off: no bridge" "libcarplayev" "$out"
+        hasnt "$P: ... and no profile" "carplay.ev-routing" "$out"
+        has "$P: ... the Android Auto half as before" "gpm.navigation_status.next_turn: " "$out"
+        has "takes over from the CarPlay mod (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0']" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("replaces"))' "$MOD/mod.json")"
+        has "... and never runs beside it" "egmp-carplay-ev-routing" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conflicts"])' "$MOD/mod.json")"
+        has "the CarPlay mod's capacity setting carried over: same key, a text default" "auto" \
+            "$(python3 -c 'import json,sys; print([s["default"] for s in json.load(open(sys.argv[1]))["settings"] if s["key"] == "battery_capacity_wh_override"])' "$MOD/settings.json")"
+    else
+        hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \
+            "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("replaces"), m.get("parts"), [s["key"] for s in json.load(open(sys.argv[2]))["settings"]])' "$MOD/mod.json" "$MOD/settings.json")"
+    fi
     # which cars the mod is for (mod.json "system"), by HMG-API's own check: every EV
     # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric),
     # any region and firmware. Whether it
@@ -235,6 +270,7 @@ PY
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0:3])' "$MOD/mod.json")"
     done
 }
+md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
 
 check_mod "$FULL" full

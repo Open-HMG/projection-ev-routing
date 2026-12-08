@@ -153,6 +153,10 @@ public final class ModTest {
         int[] out = HmgApiEntry.withSensor(in, 23);
         check("23 added", out.length == 4 && out[3] == 23);
         check("23 added once", HmgApiEntry.withSensor(out, 23) == out);
+        check("the CarPlay half runs in the full build with carplay_ev on, never in the standalone one",
+                HmgApiEntry.carPlayHalf("egmp-aa-ev", true) && !HmgApiEntry.carPlayHalf("egmp-aa-ev", false)
+                && !HmgApiEntry.carPlayHalf("egmp-aa-ev-standalone", true));
+        check("its entry is the CarPlay mod's", HmgApiEntry.CARPLAY_ENTRY.equals("org.egmp.carplay.ev.EvRouting"));
     }
 
     /** LiveData: the fuel and odometer reports Android Auto apps read (CarInfo) */

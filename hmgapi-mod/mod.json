@@ -1,22 +1,31 @@
 {
   "id": "egmp-aa-ev",
-  "name": "EV routing for Android Auto (E-GMP)",
-  "version": "0.8.5",
+  "name": "EV routing for Android Auto and CarPlay (E-GMP)",
+  "version": "0.9.0",
   "hmgapi": ">=1.0.0",
   "authors": [
     "willemcvu",
-    "AwsomeFox"
+    "AwsomeFox",
+    "E-GMP CarPlay EV Routing contributors"
   ],
-  "license": "AGPL-3.0",
+  "license": "AGPL-3.0 AND GPL-3.0-or-later",
   "repo": "https://github.com/Open-HMG/projection-ev-routing",
-  "description": "Needs the Wireless CarPlay + Android Auto mod 2.x. Google Maps EV routing: battery, charge curves, EV plugs, DC preconditioning. Built for E-GMP; other EVs learn over a few drives.",
+  "description": "Needs the Wireless CarPlay + Android Auto mod 2.x. EV routing in Google Maps (battery, charge curves, EV plugs, DC preconditioning) and Apple Maps (CarPlay). Built for E-GMP; other EVs learn.",
   "requires": ["wireless-carplay-aa >=2.1.0 <3.0.0-beta.1"],
-  "conflicts": ["egmp-aa-ev-standalone"],
-  "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model"],
+  "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing"],
+  "replaces": ["egmp-carplay-ev-routing <1.0.0"],
+  "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model", "hmgapi.egmp-carplay-ev-routing", "carplay.ev-routing"],
   "system": {
     "model": ["NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV",
               "OSEV", "SG2EV", "SG225EV", "DE20EV", "DE22EV", "DEEVPBV", "SK3EV", "SK3EV21", "SK3EV22", "AEPEEV"]
   },
+  "parts": [
+    {"id": "carplay", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV", "CVEV", "CEEV"]}},
+    {"id": "neev23", "when": "settings.carplay_ev", "system": {"model": ["NEEV23"]}},
+    {"id": "neev", "when": "settings.carplay_ev", "system": {"model": ["NEEV"]}},
+    {"id": "cvev", "when": "settings.carplay_ev", "system": {"model": ["CVEV"]}},
+    {"id": "ceev", "when": "settings.carplay_ev", "system": {"model": ["CEEV"]}}
+  ],
   "hooks": {
     "jar": "hooks.jar",
     "entry": "com.google.android.projection.protocol.HmgApiEntry",
@@ -59,7 +68,7 @@
     }
   ],
   "logs": {
-    "tags": ["EvModelSender", "EvDriveLog", "EvLogger", "EvCar", "EvPrecond"],
-    "match": ["[egmp-aa-ev]"]
+    "tags": ["EvModelSender", "EvDriveLog", "EvLogger", "EvCar", "EvPrecond", "CarPlayEV"],
+    "match": ["[egmp-aa-ev]", "CarPlayEV"]
   }
 }
