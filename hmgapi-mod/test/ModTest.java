@@ -321,7 +321,7 @@ public final class ModTest {
                     + "\"projection-tbt\": {\"enabled\": true, \"version\": \"1.0.0-beta.1\"}}}").getBytes("UTF-8"));
             check("Wireless 3.0.0 and projection-tbt on: the standalone one runs", !HmgApiEntry.standDown("egmp-aa-ev-standalone", st));
             check("... and its library patch goes on after projection-tbt's", HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));
-            check("... the full build never yields", !HmgApiEntry.yieldRoute("egmp-aa-ev", st));
+            check("... the full build's too (beside Wireless 3.0 it carries the route data patch as well)", HmgApiEntry.yieldRoute("egmp-aa-ev", st));
             java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev-standalone\": {\"enabled\": true}, "
                     + "\"projection-tbt\": {\"enabled\": true}}}").getBytes("UTF-8"));
             check("projection-tbt alone (wired car): the standalone one runs", !HmgApiEntry.standDown("egmp-aa-ev-standalone", st));

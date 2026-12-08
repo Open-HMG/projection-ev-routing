@@ -2,9 +2,10 @@
 """The mod's two builds, from hmgapi-mod/mod.json and settings.json:
 
   egmp-aa-ev             as written: requires the Wireless CarPlay + Android Auto mod, whose
-                         Android Auto library patch hands over Maps' route data, which
-                         battery preconditioning needs, and whose CarPlay identification API
-                         the CarPlay half (carplay/) needs.
+                         CarPlay identification API the CarPlay half (carplay/) needs; 2.x
+                         or 3.x. Maps' route data (battery preconditioning): Wireless 2.x's
+                         turn-by-turn library patch, Phone Turn-by-Turn's (3.x), or else
+                         its own copy of that patch, as the standalone build carries.
   egmp-aa-ev-standalone  no Wireless mod: wired Android Auto or the car's own wireless
                          Android Auto. Everything, preconditioning included where it has the
                          route data: it carries the Wireless mod's turn-by-turn library
@@ -49,11 +50,11 @@ def standalone(mod, settings):
         if s["key"] in CARPLAY_SETTINGS:
             continue
         if s["key"] == "preconditioning":
-            old = "Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
+            old = ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
+                   "Phone Turn-by-Turn, or this mod's own Android Auto library patch")
             assert old in s["description"], "settings.json preconditioning text changed: update variants.py"
             s = dict(s, description=s["description"].replace(old,
-                "Needs Maps' route data, which this build's Android Auto library patch adds on the "
-                "library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."))
+                "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch"))
         keep.append(s)
     return mod, dict(settings, settings=keep)
 
@@ -70,11 +71,14 @@ def body(text):
 
 def route_recipes(mod, out):
     """
-    The standalone build's library recipes: for each Wireless turn-by-turn recipe
+    Both builds' library recipes: for each Wireless turn-by-turn recipe
     (route/aa-tbt-<md5>), one recipe with the energy model's patches for that build too
     (ev-sensor-route-<md5>), or the route data alone (route-<md5>). They go first in
     hooks.native, before the energy model's own recipes (which still apply where the
-    route data's don't fit); HMG-API applies the first that fits.
+    route data's don't fit); HMG-API applies the first that fits. Beside Wireless 2.x (the full build
+    requires it, so loads after it) its own turn-by-turn patch is on those bytes first, and the energy
+    model's alone fits; beside Wireless 3.0 (no library patch) the route data is ours; beside Phone
+    Turn-by-Turn ours waits for its patch (HmgApiEntry.yieldRoute), and the energy model's fits.
     """
     os.makedirs(os.path.join(out, "recipes"), exist_ok=True)
     names = []
@@ -86,13 +90,13 @@ def route_recipes(mod, out):
         ev = os.path.join(RECIPES, "ev-sensor-%s.recipe" % md5)
         if os.path.exists(ev):
             rid = "ev-sensor-route-" + md5
-            parts = ["# egmp-aa-ev-standalone: ev-sensor-%s (the energy model) and the Wireless mod's" % md5,
+            parts = ["# egmp-aa-ev: ev-sensor-%s (the energy model) and the Wireless mod's" % md5,
                      "# aa-tbt-%s (Maps' route data, copied unchanged: hmgapi-mod/route/) in one recipe," % md5,
                      "# since HMG-API applies one recipe per library for a mod.",
                      "id " + rid, "file /system/lib/" + LIB] + body(open(ev).read()) + body(tbt)
         else:
             rid = "route-" + md5
-            parts = ["# egmp-aa-ev-standalone: the Wireless mod's aa-tbt-%s (Maps' route data, copied" % md5,
+            parts = ["# egmp-aa-ev: the Wireless mod's aa-tbt-%s (Maps' route data, copied" % md5,
                      "# unchanged: hmgapi-mod/route/); no energy model recipe for this build yet.",
                      "id " + rid, "file /system/lib/" + LIB] + body(tbt)
         with open(os.path.join(out, "recipes", rid + ".recipe"), "w") as w:
@@ -109,10 +113,10 @@ def main():
     settings = json.load(open(os.path.join(HERE, "settings.json")))
     if kind == "standalone":
         mod, settings = standalone(mod, settings)
-        mod = route_recipes(mod, out)
     elif kind != "full":
         sys.exit("variants.py: full or standalone, not %r" % kind)
     os.makedirs(out, exist_ok=True)
+    mod = route_recipes(mod, out)   # both builds: see route_recipes
     for name, d in (("mod.json", mod), ("settings.json", settings)):
         with open(os.path.join(out, name), "w") as f:
             json.dump(d, f, indent=2, ensure_ascii=False)

@@ -257,11 +257,10 @@ PY
         [ -f "$wireless" ] && has "recipe ev-sensor-$suffix clear of the matching Wireless recipe" "clear of aa-tbt-$suffix" "$r"
         [ $rc -eq 0 ] || { echo "FAIL  recipe check: $r"; fail=1; }
     done
-    # the standalone build's: the energy model's and the Wireless mod's route data in one, each
+    # both builds': the energy model's and the Wireless mod's route data in one, each
     # as the Wireless mod has it (so its regions are the Wireless recipe's, and ours clear of them)
     for ours in "$MOD"/recipes/ev-sensor-route-*.recipe "$MOD"/recipes/route-*.recipe; do
         [ -f "$ours" ] || continue
-        [ $KIND = standalone ] || { echo "FAIL  ${ours##*/} in the full build"; fail=1; }
         name=${ours##*/}; name=${name%.recipe}; md5=${name##*-}
         set +e; r=$(java -cp "$CP:$D" C "$ours" "hmgapi-mod/route/aa-tbt-$md5.recipe" "hmgapi-mod/recipes/ev-sensor-$md5.recipe" 2>&1); rc=$?; set -e
         has "recipe $name: the Wireless mod's route data recipe plus ours, no region twice" "same regions" "$r"
@@ -290,9 +289,9 @@ eng plan
 hasnt "standalone beside the Wireless mod: no conflict" "conflict" "$out"
 
 echo "=== Wireless 3.0"
-# Wireless 3.0 moves its turn-by-turn library patch (Maps' route data) to projection-tbt, so
-# the full build requires Wireless before 3.0: beside 3.0 it doesn't load (the standalone
-# build is the one then; HmgApiEntry.standDown lets it run beside Wireless 3.0, ModTest)
+# Wireless 3.0 moves its turn-by-turn library patch (Maps' route data) to projection-tbt: the
+# full build carries that patch too (merged with the energy model's, as the standalone build),
+# so it runs beside 3.0, and yields its route data to Phone Turn-by-Turn when that's on (ModTest)
 W3=$D/wireless3/wireless-carplay-aa
 mkdir -p "$D/wireless3" && cp -r "$WIRELESS" "$W3"
 python3 - "$W3/mod.json" <<'PY2'
@@ -302,8 +301,8 @@ json.dump(m, open(sys.argv[1], "w"), indent=2)
 PY2
 unit $P "$FULL" "$W3"
 eng plan
-has "full build beside Wireless 3.0.0-beta.1: doesn't load" "egmp-aa-ev won't load" "$out"
-has "... because it requires Wireless before 3.0" "<3.0.0-beta.1" "$(echo "$out" | grep "egmp-aa-ev won't load" || true)"
+hasnt "full build beside Wireless 3.0.0-beta.1: loads" "egmp-aa-ev won't load" "$out"
+has "... its route data recipes listed first" "ev-sensor-route" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0].split("/")[-1].rsplit("-",1)[0])' "$FULL/mod.json")"
 
 echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"
 exit $fail

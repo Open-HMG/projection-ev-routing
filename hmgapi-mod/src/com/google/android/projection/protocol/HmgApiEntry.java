@@ -193,8 +193,9 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Phone Turn-by-Turn (projection-tbt, the Wireless mod's turn-by-turn from 3.0) puts the
-     * same route data patch on the same bytes, on wired cars too. With it on, the standalone
-     * build asks for its library patch only after every mod's appLoaded, so projection-tbt's
+     * same route data patch on the same bytes, on wired cars too. With it on, either build
+     * (the full one beside Wireless 3.0, which has no library patch) asks for its library
+     * patch only after every mod's appLoaded, so projection-tbt's
      * goes on first (HMG-API applies the requests in order). Ours (energy model and route
      * data in one recipe) then overlaps it, and HMG-API takes our next recipe that fits:
      * the energy model's alone. Maps' route data comes from projection-tbt, and neither mod
@@ -202,7 +203,7 @@ public final class HmgApiEntry extends ModEntry {
      * build, or GPM's own turn-by-turn), ours goes on whole as before.
      */
     static boolean yieldRoute(String id, java.io.File state) {
-        if (!STANDALONE.equals(id)) return false;
+        if (!STANDALONE.equals(id) && !FULL.equals(id)) return false;
         java.util.Map<?, ?> t = modIn(state, TBT);
         return t != null && Boolean.TRUE.equals(t.get("enabled"));
     }

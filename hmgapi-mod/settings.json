@@ -61,7 +61,7 @@
       "default": true,
       "title": "Precondition the battery on the way to a DC fast charger",
       "apply": "restart",
-      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
+      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
     },
     {
       "key": "precond_min_kw",
