@@ -311,6 +311,8 @@ public final class HmgApiEntry extends ModEntry {
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
         }
         startEvRows();
+        // what it learns, copied to the relay service for the mod's other processes (CarPlay)
+        SharedState.start();
         final ClassLoader cl = app.classLoader;
 
         mod.hook(cl, "gpm.sensor_source.init", new MethodHook() {
