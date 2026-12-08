@@ -112,6 +112,19 @@ public final class SharedStateTest {
         now.put("dc_curve", "0:1");
         check("refused: not counted as sent", SharedState.sync(now, refusing) == 0);
         check("... so it's sent again", SharedState.sync(now, relay) == 1 && relay.got.toString().equals("[put dc_curve 0:1]"));
+        relay.got.clear();
+        Relay.Transport oneRefused = new Relay.Transport() {
+            public String exchange(String r) throws Exception {
+                return r.startsWith("put road_scale") ? "err can't write road_scale" : relay.exchange(r);
+            }
+        };
+        now.put("road_scale", "19.1 21");
+        now.put("dc_curve", model);
+        check("one key refused: the keys after it are still sent", SharedState.sync(now, oneRefused) == 1
+                && relay.got.toString().equals("[put dc_curve " + model + "]"));
+        relay.got.clear();
+        check("... and the refused one is asked again next round", SharedState.sync(now, relay) == 1
+                && relay.got.toString().equals("[put road_scale 19.1 21]"));
 
         // ---- the journal: local decides, the relay keeps a copy
         MemJournal local = new MemJournal();
@@ -144,6 +157,21 @@ public final class SharedStateTest {
         EvModelSender.learnCapacityRow(150, 47000);   // 75% shown, 47 kWh available, no session
         check("learned from a row outside a session: " + EvModelSender.capacityWh(), EvModelSender.capacityWh() == 63200);
         check("... so dc_curve follows it", SharedState.current().get("dc_curve").endsWith(" 63200:12000"));
+        Map<String, String> shared = SharedState.current();
+        check("capacity_wh is the Wh Maps gets, as the curve ends: " + shared.get("capacity_wh"), "63200 1".equals(shared.get("capacity_wh")));
+        boolean takes;
+        try {
+            org.egmp.carplay.ev.app.ModelContracts.parseCurve(shared.get("dc_curve"),
+                    org.egmp.carplay.ev.app.ModelContracts.capacity(shared.get("capacity_wh")));
+            takes = true;
+        } catch (IllegalArgumentException e) {
+            takes = false;
+        }
+        check("... so the CarPlay half takes the curve with it", takes);
+        EvModelSender.learnCapacityRow(150, 47030);   // a sample that moves the estimate less than 100 Wh
+        shared = SharedState.current();
+        check("an estimate between hundreds: both still the same Wh", shared.get("capacity_wh").startsWith(EvModelSender.capacityWh() + " ")
+                && shared.get("dc_curve").endsWith(" " + EvModelSender.capacityWh() + ":12000"));
 
         System.out.println("SharedStateTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);

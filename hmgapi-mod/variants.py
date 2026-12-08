@@ -42,8 +42,8 @@ def standalone(mod, settings):
     mod["nemesis_conflicts"] = ["hmgapi.egmp-aa-ev", "aa.ev.model"]
     # HMG-API prefixes the mod's own log lines with its id
     mod["logs"] = dict(mod["logs"], match=["[%s]" % STANDALONE])
-    # no CarPlay half: it needs the Wireless mod's CarPlay identification API, which only a
-    # mod that (optionally) requires the Wireless mod can use (HmgApiEntry.carPlayHalf)
+    # no CarPlay half: it needs a CarPlay identification API (CarPlay Identity, or the Wireless
+    # mod 2.2+), which only a mod that (optionally) requires one can use (HmgApiEntry.carPlayHalf)
     mod["name"] = mod["name"].replace(" and CarPlay", "")
     mod.pop("replaces", None)
     mod.pop("parts", None)

@@ -195,8 +195,10 @@ public final class VehicleSource {
         try {
             if(hev(27,null)!=2)throw new IOException("CAN generation");
             if(maxWh==0){int raw=hev(3,0x35);long wh=(long)raw*2L;if(wh<10000 || wh>200000)throw new IOException("unexpected BMS energy capacity: raw="+raw+", reported="+wh+" Wh");resolveBattery((int)wh);}
-            if(learnedWh>0){int wh=ModelContracts.availableWh(hev(3,0x31),maxWh);availableWh=wh<0?null:Integer.valueOf(wh);}
             auxiliarySample=Integer.valueOf(auxiliary(hev(3,0x4f),hev(3,0x24),hev(3,0x33),hev(3,0x43)));
+            // the BMS available energy (learned capacity in use): unreadable, SOC x capacity as before,
+            // without costing the auxiliary sample or the binder
+            if(learnedWh>0){try {int wh=ModelContracts.availableWh(hev(3,0x31),maxWh);availableWh=wh<0?null:Integer.valueOf(wh);}catch(Exception noEnergy){availableWh=null;}}
         } catch(Exception failure){binder=null;capacityFailure=failure;}
         if(maxWh==0)throw new IOException(capacityFailure==null?"BMS energy capacity unavailable":capacityFailure.getMessage());
         long now=System.nanoTime();if(!fresh(sampledNs,now)){soc=null;range=null;}

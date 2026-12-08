@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build the mod's two builds (hmgapi-mod/variants.py) into build/mod/:
-#   egmp-aa-ev/             requires the Wireless CarPlay + Android Auto mod (preconditioning,
-#                           and the CarPlay half: carplay/)
-#   egmp-aa-ev-standalone/  doesn't (Android Auto only)
+#   egmp-aa-ev/             the Android Auto half and the CarPlay half (carplay/); CarPlay Identity
+#                           and the Wireless CarPlay + Android Auto mod are optional requirements
+#   egmp-aa-ev-standalone/  no requirements at all (Android Auto only)
 # and, with a key, their signed packages dist/<id>-<version>.zip.
 #
 #   sh hmgapi-mod/build.sh                 the mod folders (unsigned)

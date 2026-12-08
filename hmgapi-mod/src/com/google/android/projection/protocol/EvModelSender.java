@@ -709,6 +709,21 @@ public final class EvModelSender {
         }
     }
 
+    /**
+     * The learned capacity as the relay shares it (SharedState): "<Wh> <1|0>", the Wh exactly
+     * as capacityWh() gives Maps (and as the shared DC curve ends), 1 when from charges at 60%
+     * or more; null until one is learned. Any thread.
+     */
+    static String sharedCapacity() {
+        synchronized (CAP_LOCK) {
+            loadCapacity();
+            if (sCapacityEst < 0) {
+                return null;
+            }
+            return (Math.round(sCapacityEst / 100f) * 100) + (sCapacityGood ? " 1" : " 0");
+        }
+    }
+
     /** Caller holds CAP_LOCK. */
     private static void loadCapacity() {
         if (sCapacityLoaded) {

@@ -264,11 +264,13 @@ public final class HmgApiEntry extends ModEntry {
     /** the CarPlay half's entry, in the full build with "carplay_ev" on; null otherwise */
     static volatile ModEntry sCarPlay;
     static final String CARPLAY_ENTRY = "org.egmp.carplay.ev.EvRouting";
+    /** the CarPlay half's vehicle profile, which mod.json parts put on the unit for the models it has one for */
+    static final java.io.File PROFILE = new java.io.File("/system/etc/carplay.ev-routing/profile.json");
 
     /**
-     * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs
-     * the Wireless mod's CarPlay identification API, which only a mod that requires the
-     * Wireless mod, optionally, can use), with the "carplay_ev" setting on.
+     * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs a
+     * CarPlay identification API, from CarPlay Identity or the Wireless mod 2.2+, which only a
+     * mod that optionally requires them can use), with the "carplay_ev" setting on.
      */
     static boolean carPlayHalf(String id, boolean setting) {
         return FULL.equals(id) && setting;
@@ -304,13 +306,18 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * The mod's library recipes, while its folder is readable (the zygote runs as root);
-     * then the CarPlay half's own zygote work (its vehicle profile, the Wireless mod's
-     * identification API). Either half failing never stops the other.
+     * then the CarPlay half's own zygote work (its vehicle profile, CarPlay Identity's or the
+     * Wireless mod's identification API). Either half failing never stops the other.
      */
     @Override
     public void zygoteInit(ModContext mod) {
         NativeCheck.load(new java.io.File(mod.dir, "recipes"), mod.id);
         if (!carPlayHalf(mod.id, mod.settingBoolean("carplay_ev", true))) {
+            return;
+        }
+        if (!PROFILE.isFile()) {
+            // mod.json parts put a profile on the Ioniq 5, Ioniq 6 and EV6 only: no CarPlay half elsewhere
+            mod.log("CarPlay EV routing: no CarPlay profile for this model; Android Auto EV routing runs");
             return;
         }
         if (!identityHere(STATE)) {

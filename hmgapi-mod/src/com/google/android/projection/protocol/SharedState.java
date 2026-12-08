@@ -20,7 +20,7 @@ import java.util.Map;
  * waits for the next round.
  *
  * Keys and values as RelayService documents them:
- *   capacity_wh   EvModelSender's capacity_wh file ("<Wh> <1|0>"), once learned
+ *   capacity_wh   EvModelSender.sharedCapacity() ("<Wh> <1|0>", the Wh Maps gets), once learned
  *   road_scale    RoadLearn's file ("<sum> <n>")
  *   charge_curve  ChargeLearn's file, lines joined by ";"
  *   dc_curve      dcCurve(): the 4.1 curve Maps gets, at the capacity Maps gets
@@ -82,10 +82,14 @@ final class SharedState {
     /** The values to share now (null: none, the relay should forget it). Any thread. */
     static Map<String, String> current() {
         Map<String, String> v = new LinkedHashMap<String, String>();
-        v.put("capacity_wh", fileValue("capacity_wh"));
+        // capacity_wh and dc_curve from one reading: the CarPlay half takes the curve only
+        // when it ends at the shared capacity (ModelContracts.parseCurve)
+        String cap = EvModelSender.sharedCapacity();
+        v.put("capacity_wh", cap);
         v.put("road_scale", fileValue(RoadLearn.FILE));
         v.put("charge_curve", fileValue(ChargeLearn.FILE));
-        v.put("dc_curve", dcCurve(EvModelSender.capacityWh(), ChargeLearn.curveW()));
+        v.put("dc_curve", dcCurve(cap != null ? Integer.parseInt(cap.split(" ")[0]) : EvModelSender.capacityWh(),
+                ChargeLearn.curveW()));
         return v;
     }
 
@@ -160,7 +164,10 @@ final class SharedState {
         return out;
     }
 
-    /** One round: sends what changed; stops at the first failure (the next round retries). */
+    /**
+     * One round: sends what changed. The relay not answering ends the round (it isn't up);
+     * a key it refuses is logged and asked again next round, and the rest still go.
+     */
     static int sync(Map<String, String> now, Relay.Transport relay) {
         synchronized (sSent) {
             int n = 0;
@@ -171,9 +178,12 @@ final class SharedState {
                 } catch (Exception e) {
                     return n;
                 }
-                if (answer == null || !answer.startsWith("ok")) {
-                    Log.w(TAG, "shared state: " + r.split(" ")[0] + " " + r.split(" ")[1] + ": " + answer);
+                if (answer == null) {
                     return n;
+                }
+                if (!answer.startsWith("ok")) {
+                    Log.w(TAG, "shared state: " + r.split(" ")[0] + " " + r.split(" ")[1] + ": " + answer);
+                    continue;
                 }
                 String[] w = r.split(" ", 3);
                 sSent.put(w[1], "forget".equals(w[0]) ? GONE : w[2]);

@@ -42,7 +42,8 @@ import hmgapi.client.HmgApi;
  *
  * The keys (State.KEYS) and their values:
  *   capacity_wh   "<Wh> <1|0>": usable capacity learned from the BMS energy, 1 when
- *                 from charges at 60% or more (EvModelSender's capacity_wh file)
+ *                 from charges at 60% or more (EvModelSender.sharedCapacity: the Wh Maps
+ *                 gets, rounded to 100 Wh as the dc_curve ends)
  *   road_scale    "<sum> <n>": RoadLearn's file
  *   charge_curve  ChargeLearn's file, its lines joined by ";"
  *   dc_curve      "<Wh>:<W> ..." the DC charge curve Maps gets (block 4.1): 11
@@ -144,6 +145,12 @@ public final class RelayService {
         OutputStream out = c.getOutputStream();
         Credentials cr = c.getPeerCredentials();
         int uid = cr == null ? -1 : cr.getUid();
+        if (!known(uid, gpm, carplay)) {
+            // refused before reading: a stranger can't hold the (one at a time) relay for the read timeout
+            out.write(("err not allowed for uid " + uid + "\n").getBytes("UTF-8"));
+            log("refused a request from uid " + uid);
+            return;
+        }
         BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
         String line = in.readLine();
         line = line == null ? "" : line.trim();
@@ -170,6 +177,11 @@ public final class RelayService {
     static boolean quiet(String line) {
         String v = verb(line);
         return "ping".equals(v) || "get".equals(v) || "journal".equals(line);
+    }
+
+    /** a uid that may ask anything at all (allowed() then checks the request): GPM, system, root, the CarPlay app */
+    static boolean known(int uid, int gpm, int carplay) {
+        return (uid == gpm && gpm > 0) || uid == SYSTEM_UID || uid == 0 || (uid == carplay && carplay > 0);
     }
 
     /**

@@ -221,6 +221,8 @@ public final class RelayTest {
         check("another app may not ask", !RelayService.allowed("get dc_curve", 10070, gpm, cp) && !RelayService.allowed("ping", 10070, gpm, cp));
         check("CarPlay's uid not found (-1): nobody gets its rights", !RelayService.allowed("get dc_curve", -1, gpm, -1));
         check("GPM's uid not found (-1): a peer without credentials isn't GPM", !RelayService.allowed("stop", -1, -1, cp));
+        check("another app is refused before its request is read", !RelayService.known(10070, gpm, cp) && !RelayService.known(-1, -1, -1)
+                && RelayService.known(gpm, gpm, cp) && RelayService.known(cp, gpm, cp) && RelayService.known(1000, gpm, cp) && RelayService.known(0, gpm, cp));
 
         check("km out of range", RelayService.answer(api, own, "start 2047 20").startsWith("err"));
         check("minutes out of range", RelayService.answer(api, own, "route 10 1023").startsWith("err"));

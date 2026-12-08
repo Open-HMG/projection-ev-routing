@@ -153,8 +153,8 @@ sh tools/build_release.sh v0.2.0           # USB release zip
   (`carplay/src/java`, `EvRouting`), each failing alone. One settings page: the CarPlay
   half's `carplay_ev` (on) and its `battery_capacity_wh_override`, the CarPlay mod's own key.
   Its bridge and profiles go on by model (`parts`, `patches.json`), only with `carplay_ev` on.
-  The standalone build stays Android Auto only (the CarPlay half needs the Wireless mod's
-  CarPlay identification API, which only a mod that requires it can use). The full build's
+  The standalone build stays Android Auto only (the CarPlay half needs a CarPlay identification
+  API, from CarPlay Identity or the Wireless mod 2.2+, which only a mod that requires one can use). The full build's
   requirements are optional (HMG-API 2.0): without CarPlay Identity or Wireless 2.2
   (`HmgApiEntry.identityHere`) the CarPlay half stays off and says so, and the Android Auto
   half runs alone. The CarPlay half asks `carplay-identity` first, then `wireless-carplay-aa`
