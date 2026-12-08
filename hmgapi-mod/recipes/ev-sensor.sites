@@ -24,12 +24,14 @@ site valid 16 05523270f3c48d3d812646d19fb57251 at sym:_Z18SensorType_IsValidi+-4
 site req 24 6415d81b3dcf25ddc5088f8b1b83640d mask cffc3f in _ZN12SensorSource19handleSensorRequestERK13SensorRequest
 # 3. reportDiagnosticsData's first instructions (its two literal loads' offsets wild)
 site diag 22 55957980843d0a2f231e3fd8c9c9fce8 mask f77ffc at sym:_ZN12SensorSource21reportDiagnosticsDataEPhj
-# ProtocolEndpointBase::queueOutgoing: its b.w MessageRouter::queueOutgoing wild, and the
-# start of the next function (queueOutgoingUnencrypted, the same code but for that b.w)
-site qo 32 7ac3fff355f0329dc6d9043ab6376539 mask fffffc3f
+# ProtocolEndpointBase::queueOutgoing, 12 bytes in: the end of the function before it (four
+# stores, mov r0,r4; pop), then queueOutgoing with its b.w MessageRouter::queueOutgoing wild.
+# queueOutgoingUnencrypted is the same code but for that b.w, and only the ending before
+# queueOutgoing is the same on every build (13 copies of the library in the firmware packages)
+site qo 40 b0a1c609222e4879f3a6d506af255b63 mask ffffffffc3
 verify valid+4 4
 verify req+4 8
 verify diag 4
 patch valid+6 1628
 patch req+6 4ff00007
-bw diag qo
+bw diag qo+12

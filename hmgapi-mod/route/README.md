@@ -31,7 +31,7 @@ between them fit every Gen5W build of the library in the firmware packages read
 (projection-tbt's `docs/aa-tbt-sites.md` has the table). `variants.py` makes the same pairs
 from them for both builds: `ev-sensor-route*.sites` (with `recipes/ev-sensor.sites`), listed
 before `ev-sensor.sites` in `native_sites`, and `route*.sites` (the route data alone) after it,
-for builds `ev-sensor.sites` doesn't fit yet. HMG-API tries them after the fixed recipes, in
+for a build `ev-sensor.sites` doesn't fit (none among the packages read). HMG-API tries them after the fixed recipes, in
 order, and takes the first that fits; `test/sites-test.sh` checks the merged one resolves to
 the two parts together.
 
