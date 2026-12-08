@@ -653,6 +653,17 @@ public final class EvModelSender {
         return halfPct <= zero ? -1f : (float) availWh * (200f - zero) / (halfPct - zero);
     }
 
+    /**
+     * A capacity sample from EvDriveLog's row (every few seconds whenever the head unit is
+     * on), outside an Android Auto session: with an iPhone connected, or no phone, the
+     * capacity is learned too. During a session the sender's own ticks feed it, as before.
+     */
+    static void learnCapacityRow(int halfPct, int availWh) {
+        if (!aaActive()) {
+            learnCapacity(halfPct, availWh);
+        }
+    }
+
     /** One capacity sample (energy at 100% display) into the estimate. */
     private static void learnCapacity(int halfPct, int availWh) {
         synchronized (CAP_LOCK) {

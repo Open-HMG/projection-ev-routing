@@ -139,6 +139,12 @@ public final class SharedStateTest {
         }
         check("no files dir: still throws (no automatic start), as before", threw);
 
+        // the capacity is learned from the logger's rows outside an Android Auto session too
+        check("nominal before anything is learned", EvModelSender.capacityWh() == EvModelTemplate.CAPACITY_WH);
+        EvModelSender.learnCapacityRow(150, 47000);   // 75% shown, 47 kWh available, no session
+        check("learned from a row outside a session: " + EvModelSender.capacityWh(), EvModelSender.capacityWh() == 63200);
+        check("... so dc_curve follows it", SharedState.current().get("dc_curve").endsWith(" 63200:12000"));
+
         System.out.println("SharedStateTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

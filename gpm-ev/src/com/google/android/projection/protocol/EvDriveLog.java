@@ -388,6 +388,7 @@ public final class EvDriveLog {
         int raw = sAgg.lastEnergyRaw();
         int cap = EvModelSender.capacityWh();
         int availWh = raw > 0 ? raw * EvModelSender.ENRG_WH_PER_UNIT : -1;
+        EvModelSender.learnCapacityRow(half, availWh);   // outside Android Auto sessions
         v[i++] = Long.valueOf((now - sFileStart) / 1000);
         v[i++] = half >= 0 ? Integer.valueOf(half) : null;
         v[i++] = raw > 0 || half >= 0
