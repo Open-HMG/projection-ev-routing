@@ -315,7 +315,7 @@ Not changed:
 
 `RoadLearn` (gpm-ev/src, both builds) learns one number per car: a scale on the model's wheel power, A and C together.
 - **Input:** EvDriveLog hands it each 5 s log row, so it needs EV logs on, and rows with speed: the HMG-API build has them from the hscan fix (see "Field findings (2026-11-21)").
-- **Stretches:** a stretch is 10 km of driving with no charging and no gap over 30 s. One at an average of 60 km/h or more gives a sample: (energy used − drivetrain spin − measured climate) ÷ (the model's wheel power × 1.06).
+- **Stretches:** a stretch is 10 km of driving with no charging and no gap over 30 s. One at an average of 60 km/h or more gives a sample: (energy used − drivetrain spin − measured climate) ÷ (the model's wheel power × 1.06). Measured climate is HEV 0x4f; below CAN database generation 2 (`CanDb.older()`; the Creta Electric), where the car doesn't send it, its consumption screen's climate: `PWR_E_COMPRESSOR` (0x2a, 10 W per unit) less 4 units per `DATC_BATTERYCOMPPWRCON_W` (0x33, the battery's cooling), as the stock EV app counts it. Electronics (0x24) stays in, as it does on E-GMP. In the Creta's logs the compressor drew a median 270 W at 40 km/h or more (540 W at the 90th percentile), and 0x33 was 0 in all 12,500 rows.
 - **Speed:** the model's wheel power uses the logged speed scaled to the odometer distance. The display speed reads a few percent high, and v³ would carry that into the scale.
 - **Rejected samples:** a sample outside 0.4–2.0 is a bad stretch, such as a BMS energy jump, and is dropped.
 - **Scale:** (20 + sum of samples) ÷ (20 + n), clamped to 0.7–1.3. The shipped model counts as 20 stretches at 1.0.

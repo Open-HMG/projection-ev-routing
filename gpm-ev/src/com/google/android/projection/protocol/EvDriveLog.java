@@ -357,6 +357,8 @@ public final class EvDriveLog {
     private static final int COL_SPEED_AVG = column("speed_avg_kph");
     private static final int COL_OUT_C = column("out_temp_c");
     private static final int COL_HVAC = column("hvac_raw");
+    private static final int COL_COMPRESSOR = column("pwr_compressor_raw");
+    private static final int COL_BATT_COOL = column("batt_comp_pwr_raw");
     private static final int COL_CHG_STS = column("chg_sts_raw");
     private static final int COL_FAST = column("fast_charging_raw");
     private static final int COL_CAP = column("capacity_wh");
@@ -377,7 +379,8 @@ public final class EvDriveLog {
         boolean charging = num(v[COL_CHG_STS], 0) >= 1 || num(v[COL_FAST], 0) >= 1;
         RoadLearn.row(now / 1000, (int) num(v[COL_ENERGY], -1), num(v[COL_ODO], Float.NaN),
                 num(v[COL_SPEED_AVG], Float.NaN), num(v[COL_OUT_C], Float.NaN),
-                (int) num(v[COL_HVAC], -1), charging,
+                RoadLearn.climateW(CanDb.older(), (int) num(v[COL_HVAC], -1),
+                        (int) num(v[COL_COMPRESSOR], -1), (int) num(v[COL_BATT_COOL], -1)), charging,
                 EvModelSender.baseRoadA(), EvModelSender.baseRoadC());
         ChargeLearn.row(now / 1000, (int) num(v[COL_ENERGY], -1), (int) num(v[COL_CAP], -1),
                 num(v[COL_FAST], 0) >= 1, num(v[COL_NAV_KW], Float.NaN), num(v[COL_PACK_MIN], Float.NaN));
