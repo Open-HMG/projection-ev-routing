@@ -296,6 +296,10 @@ gone = [n for n in want if not os.path.isfile(os.path.join(sys.argv[1], n))]
 print("in order" if ns == want and not gone else "got %s, missing %s" % (ns, gone))
 PY
 )"
+    # the CarPlay mod's author's handover (key-handover.json, for "replaces"): the full build
+    # carries it once it exists in hmgapi-mod/, the standalone build (no "replaces") never
+    want=no; [ "$KIND" = full ] && [ -f hmgapi-mod/key-handover.json ] && want=yes
+    has "key-handover.json in the $KIND build: $want" "$want" "$([ -f "$MOD/key-handover.json" ] && echo yes || echo no)"
 }
 md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }

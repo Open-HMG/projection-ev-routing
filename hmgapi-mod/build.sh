@@ -122,6 +122,9 @@ for p in json.load(open("carplay/release.json"))["profiles"]:
     shutil.copyfile("carplay/vehicles/" + p["path"], "%s/%s.json" % (sys.argv[1], p["model"].lower()))
 PY
 cp hmgapi-mod/patches.json "$MOD/"
+# the CarPlay mod's author agreeing to the take-over ("replaces" egmp-carplay-ev-routing, signed
+# with that mod's key: Signing handover), full build only; kept in every release once it exists
+[ ! -f hmgapi-mod/key-handover.json ] || cp hmgapi-mod/key-handover.json "$MOD/"
 cp LICENSE "$MOD/LICENSE"
 cp carplay/LICENSE "$MOD/LICENSE-carplay"
 cp carplay/NOTICE.md "$MOD/NOTICE-carplay.md"
