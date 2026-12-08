@@ -9,6 +9,8 @@
 #    sensor 23, EvCar without a hook map
 #  - RelayTest: the relay service's requests to HMG-API, and the state it keeps
 #  - SharedStateTest: what GPM copies to the relay (learned values, the journal)
+#  - ContractTest: Apple's charging contract from the 4.1 curve Google gets (the CarPlay
+#    half's ModelContracts) against the CarPlay half's hand-made profiles
 #  - SitesCheckTest: NativeCheck with the relocatable recipe HMG-API resolved
 #  - recipe-test.sh: tools/mkrecipe.py and NativeCheck on synthetic libraries
 #  - sites-test.sh: recipes/ev-sensor.sites by HMG-API's SiteFind on a stock library
@@ -40,7 +42,8 @@ javac -nowarn -d "$OUT/classes" -cp "$ANDROID_JAR:$RT:$CLIENT" \
     gpm-ev/stubs/com/hkmc/cluster/NavigationCluster.java gpm-ev/stubs/com/hkmc/cluster/NavigationClusterListener.java \
     gpm-ev/test/PrecondTest.java gpm-ev/test/SenderRowTest.java gpm-ev/test/EvLogTest.java gpm-ev/test/ScaleTest.java gpm-ev/test/RoadLearnTest.java gpm-ev/test/ChargeLearnTest.java \
     hmgapi-mod/test/ModTest.java hmgapi-mod/test/SocCurveTest.java hmgapi-mod/test/WinterTest.java hmgapi-mod/test/NativeCheckTest.java hmgapi-mod/test/SitesCheckTest.java hmgapi-mod/test/PrecondConfigTest.java hmgapi-mod/test/SharedStateTest.java \
-    hmgapi-mod/service/src/dev/egmp/aaev/RelayService.java hmgapi-mod/test/RelayTest.java
+    hmgapi-mod/service/src/dev/egmp/aaev/RelayService.java hmgapi-mod/test/RelayTest.java \
+    carplay/src/java/org/egmp/carplay/ev/app/ModelContracts.java hmgapi-mod/test/ContractTest.java
 CP="$REPO/$OUT/classes:$RT:$CLIENT:$ANDROID_JAR"
 # from gpm-ev/, where egmp's tests find ../tools/evlog_schema.json
 for t in PrecondTest PrecondConfigTest SenderRowTest EvLogTest ScaleTest RoadLearnTest ChargeLearnTest ModTest SocCurveTest WinterTest SharedStateTest; do
@@ -50,6 +53,7 @@ for t in PrecondTest PrecondConfigTest SenderRowTest EvLogTest ScaleTest RoadLea
     [ $rc -eq 0 ] || { echo "FAIL  $t"; exit 1; }
 done
 java -cp "$CP" dev.egmp.aaev.RelayTest
+java -cp "$CP" com.google.android.projection.protocol.ContractTest
 java -cp "$CP" com.google.android.projection.protocol.SitesCheckTest hmgapi-mod/recipes/ev-sensor.sites
 CP="$CP" sh hmgapi-mod/test/recipe-test.sh
 sh hmgapi-mod/test/sites-test.sh
