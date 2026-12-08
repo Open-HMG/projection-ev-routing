@@ -283,6 +283,19 @@ PY
         has "$name listed in mod.json before the energy model's own" "recipes/$name.recipe" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0:3])' "$MOD/mod.json")"
     done
+    # the relocatable ones (variants.py route_sites): ev-sensor.sites merged with each of
+    # projection-tbt's route data recipes first, then ev-sensor.sites, then the route data alone
+    has "relocatable recipes in order: energy model and route data, energy model, route data" "in order" \
+        "$(python3 -I - "$MOD" <<'PY'
+import json, os, sys
+ns = json.load(open(sys.argv[1] + "/mod.json"))["hooks"]["native_sites"]["libautoreceiver_infobank.so"]
+tbt = sorted((f for f in os.listdir("hmgapi-mod/route") if f.endswith(".sites")), key=lambda f: (f != "aa-tbt.sites", f))
+want = (["recipes/ev-sensor-route%s.sites" % f[6:-6] for f in tbt] + ["recipes/ev-sensor.sites"]
+        + ["recipes/route%s.sites" % f[6:-6] for f in tbt])
+gone = [n for n in want if not os.path.isfile(os.path.join(sys.argv[1], n))]
+print("in order" if ns == want and not gone else "got %s, missing %s" % (ns, gone))
+PY
+)"
 }
 md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }

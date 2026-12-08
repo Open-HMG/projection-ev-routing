@@ -110,6 +110,45 @@ def route_recipes(mod, out):
         names.append("recipes/%s.recipe" % rid)
     nat = mod["hooks"]["native"]
     nat[LIB] = names + nat[LIB]
+    return route_sites(mod, out)
+
+
+def site_names(lines):
+    return {l.split()[1] for l in lines if l.split()[:1] == ["site"]}
+
+
+def route_sites(mod, out):
+    """
+    The same for the relocatable recipes (hooks.native_sites, HMG-API 2.0): for each of
+    projection-tbt's aa-tbt*.sites (route/, one per combination of the library's string
+    helpers), one recipe with recipes/ev-sensor.sites in it too (ev-sensor-route*.sites)
+    ahead of ev-sensor.sites, and the route data alone (route*.sites) after it, for builds
+    the energy model's sites don't fit. HMG-API tries them in order and takes the first
+    that fits, so a build gets both where both fit, else the energy model's (beside
+    projection-tbt, whose patch is on those bytes first), else the route data's.
+    """
+    ev = body(open(os.path.join(RECIPES, "ev-sensor.sites")).read())
+    both, alone = [], []
+    for f in sorted(os.listdir(ROUTE), key=lambda f: (f != "aa-tbt.sites", f)):
+        if not (f.startswith("aa-tbt") and f.endswith(".sites")):
+            continue
+        suffix = f[len("aa-tbt"):-len(".sites")]
+        tbt = body(open(os.path.join(ROUTE, f)).read())
+        clash = site_names(ev) & site_names(tbt)
+        assert not clash, "ev-sensor.sites and route/%s both name site %s" % (f, ", ".join(sorted(clash)))
+        for rid, head, lines, to in (
+                ("ev-sensor-route" + suffix,
+                 ["# egmp-aa-ev: recipes/ev-sensor.sites (the energy model) and projection-tbt's",
+                  "# %s (Maps' route data, copied unchanged: hmgapi-mod/route/) in one" % f,
+                  "# relocatable recipe, since HMG-API applies one recipe per library for a mod."], ev + tbt, both),
+                ("route" + suffix,
+                 ["# egmp-aa-ev: projection-tbt's %s (Maps' route data, copied unchanged:" % f,
+                  "# hmgapi-mod/route/), for builds recipes/ev-sensor.sites doesn't fit."], tbt, alone)):
+            with open(os.path.join(out, "recipes", rid + ".sites"), "w") as w:
+                w.write("\n".join(head + ["id " + rid, "file /system/lib/" + LIB] + lines) + "\n")
+            to.append("recipes/%s.sites" % rid)
+    ns = mod["hooks"]["native_sites"]
+    ns[LIB] = both + ns[LIB] + alone
     return mod
 
 
