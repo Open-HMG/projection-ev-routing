@@ -26,6 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = "egmp-aa-ev-standalone"
 # the CarPlay half's settings (the full build only)
 CARPLAY_SETTINGS = ("carplay_ev", "battery_capacity_wh_override")
+# the CarPlay half's author (Isaac Wisdom, egmp-carplay-ev-routing): credited where it's in the build
+CARPLAY_AUTHORS = ("isaacwisdom",)
 
 
 def standalone(mod, settings):
@@ -49,7 +51,7 @@ def standalone(mod, settings):
     mod.pop("parts", None)
     mod["hooks"] = dict(mod["hooks"], points={p: m for p, m in mod["hooks"]["points"].items() if not p.startswith("iap2.")})
     mod["logs"] = dict(mod["logs"], tags=[t for t in mod["logs"]["tags"] if t != "CarPlayEV"])
-    mod["authors"] = [a for a in mod["authors"] if "CarPlay" not in a]
+    mod["authors"] = [a for a in mod["authors"] if a not in CARPLAY_AUTHORS]
     mod["license"] = "AGPL-3.0"
     keep = []
     for s in settings["settings"]:

@@ -1,7 +1,13 @@
 # EV routing for phone projection (HMG-API): Android Auto and CarPlay
 
 EV routing from the car's live battery data in the phone's own maps, on Hyundai, Kia and
-Genesis Gen5W head units with [HMG-API](https://github.com/Open-HMG/HMG-API):
+Genesis Gen5W head units with [HMG-API](https://github.com/Open-HMG/HMG-API).
+
+One mod from two projects: **Android Auto**, willemcvu's
+[egmp-aa-ev-feat](https://github.com/willemcvu/egmp-aa-ev-feat) ported to HMG-API by
+AwsomeFox; and **CarPlay**, [Isaac Wisdom](https://github.com/isaacwisdom)'s
+[E-GMP CarPlay EV Routing](https://github.com/isaacwisdom/egmp-carplay-ev-routing), now the
+mod's CarPlay half ([`carplay/`](carplay/README.md)).
 
 | | Android Auto (Google Maps) | CarPlay (Apple Maps) |
 |---|---|---|

@@ -1,5 +1,10 @@
 # E-GMP CarPlay EV Routing
 
+By [Isaac Wisdom](https://github.com/isaacwisdom) ([isaacwisdom/egmp-carplay-ev-routing](https://github.com/isaacwisdom/egmp-carplay-ev-routing)).
+From `egmp-aa-ev` 0.9.0 it is also that mod's CarPlay half, planning with what the Android Auto
+half learns about the car ([the combined mod](../README.md)); this folder still builds it as a
+mod of its own.
+
 Adds EV routing to Apple Maps through CarPlay on supported Hyundai Ioniq 5, Hyundai Ioniq 6 and Kia EV6 Gen5W head units. Apple Maps can show estimated battery levels and include charging stops when planning a route.
 
 **Current release: v0.5.3 (experimental)**
