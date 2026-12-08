@@ -162,6 +162,66 @@ public final class RelayTest {
         check("holder parsing", "egmp-aa-ev".equals(holderOf("ok waiting (egmp-aa-ev)")) && "".equals(holderOf("ok stopping (egmp-aa-ev)"))
                 && "".equals(holderOf("ok off")) && holderOf("conditioning: what?") == null);
 
+        // the shared state (learned values, preconditioning journal): never an HMG-API call
+        FakeHmgApi none = new FakeHmgApi();
+        RelayService.Owned ownS = new RelayService.Owned(null);
+        RelayService.State st0 = new RelayService.State(null);
+        check("get before anything is learned: ok -", RelayService.answer(none, ownS, st0, "get capacity_wh").equals("ok -"));
+        check("put capacity", RelayService.answer(none, ownS, st0, "put capacity_wh 62900 1").equals("ok"));
+        check("... read back", RelayService.answer(none, ownS, st0, "get capacity_wh").equals("ok 62900 1"));
+        check("put the DC curve Maps gets", RelayService.answer(none, ownS, st0,
+                "put dc_curve 0:230000 16264:235000 31471:228000 33359:135000 50354:135000 50983:70000 53501:48500 56648:33500 59795:25500 61684:17000 62943:12000").equals("ok"));
+        check("put ChargeLearn's lines (joined by ;)", RelayService.answer(none, ownS, st0,
+                "put charge_curve 2.8 3;1.0 1;0.9 1").equals("ok"));
+        check("... read back whole", RelayService.answer(none, ownS, st0, "get charge_curve").equals("ok 2.8 3;1.0 1;0.9 1"));
+        check("a value that isn't numbers is refused", RelayService.answer(none, ownS, st0, "put road_scale 1 2; rm -rf /").startsWith("err bad value"));
+        check("... and the old value kept", RelayService.answer(none, ownS, st0, "get road_scale").equals("ok -"));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 700; i++) big.append('1');
+        check("a value over State.MAX is refused", RelayService.answer(none, ownS, st0, "put road_scale " + big).startsWith("err bad value"));
+        check("an unknown key is refused", RelayService.answer(none, ownS, st0, "put vin 123").startsWith("err unknown key")
+                && RelayService.answer(none, ownS, st0, "get ../../etc/passwd").startsWith("err unknown key"));
+        check("put without a value", RelayService.answer(none, ownS, st0, "put road_scale").startsWith("err"));
+        check("forget", RelayService.answer(none, ownS, st0, "forget capacity_wh").equals("ok")
+                && RelayService.answer(none, ownS, st0, "get capacity_wh").equals("ok -"));
+        check("journal empty", RelayService.answer(none, ownS, st0, "journal").equals("ok 0"));
+        check("journal set", RelayService.answer(none, ownS, st0, "journal 1").equals("ok")
+                && RelayService.answer(none, ownS, st0, "journal").equals("ok 1"));
+        check("journal cleared", RelayService.answer(none, ownS, st0, "journal 0").equals("ok")
+                && RelayService.answer(none, ownS, st0, "journal").equals("ok 0"));
+        check("journal: anything else refused", RelayService.answer(none, ownS, st0, "journal 2").startsWith("err"));
+        check("the state never reaches HMG-API: " + none.calls, none.calls.isEmpty());
+        try {
+            java.io.File dir = java.nio.file.Files.createTempDirectory("relay-state").toFile();
+            RelayService.State a = new RelayService.State(new java.io.File(dir, "state"));
+            RelayService.answer(none, ownS, a, "put road_scale 18.5 20");
+            RelayService.answer(none, ownS, a, "journal 1");
+            RelayService.State b = new RelayService.State(new java.io.File(dir, "state"));   // a restart
+            check("kept across a restart (files in the data folder)", RelayService.answer(none, ownS, b, "get road_scale").equals("ok 18.5 20")
+                    && RelayService.answer(none, ownS, b, "journal").equals("ok 1"));
+            check("no temporary files left", !new java.io.File(dir, "state/road_scale.tmp").exists());
+            RelayService.answer(none, ownS, b, "forget road_scale");
+            RelayService.answer(none, ownS, b, "journal 0");
+            check("forget and journal 0 delete the files", !new java.io.File(dir, "state/road_scale").exists()
+                    && !new java.io.File(dir, "state/precond.journal").exists());
+        } catch (Exception e) {
+            check("state files: " + e, false);
+        }
+
+        // who may ask: GPM (uid 10050 here), system, root anything; the CarPlay app (10060) only reads
+        int gpm = 10050, cp = 10060;
+        check("GPM may write", RelayService.allowed("put capacity_wh 62900 1", gpm, gpm, cp)
+                && RelayService.allowed("start 30 20", gpm, gpm, cp));
+        check("system and root may ask anything", RelayService.allowed("stop", 1000, gpm, cp) && RelayService.allowed("journal 1", 0, gpm, cp));
+        check("CarPlay may read", RelayService.allowed("get dc_curve", cp, gpm, cp) && RelayService.allowed("ping", cp, gpm, cp)
+                && RelayService.allowed("journal", cp, gpm, cp));
+        check("CarPlay may not write or condition", !RelayService.allowed("put capacity_wh 1 1", cp, gpm, cp)
+                && !RelayService.allowed("forget dc_curve", cp, gpm, cp) && !RelayService.allowed("journal 0", cp, gpm, cp)
+                && !RelayService.allowed("start 30 20", cp, gpm, cp) && !RelayService.allowed("stop", cp, gpm, cp));
+        check("another app may not ask", !RelayService.allowed("get dc_curve", 10070, gpm, cp) && !RelayService.allowed("ping", 10070, gpm, cp));
+        check("CarPlay's uid not found (-1): nobody gets its rights", !RelayService.allowed("get dc_curve", -1, gpm, -1));
+        check("GPM's uid not found (-1): a peer without credentials isn't GPM", !RelayService.allowed("stop", -1, -1, cp));
+
         check("km out of range", RelayService.answer(api, own, "start 2047 20").startsWith("err"));
         check("minutes out of range", RelayService.answer(api, own, "route 10 1023").startsWith("err"));
         check("not a number", RelayService.answer(api, own, "start ten 20").startsWith("err"));

@@ -26,7 +26,34 @@ import hmgapi.client.HmgApi;
  *   route <km> <min>          -> conditioning route <km> <min>
  *   stop                      -> conditioning stop
  *
- * and gets one line back, "ok ..." or "err ...". Only GPM may ask (the peer's
+ * and gets one line back, "ok ..." or "err ...".
+ *
+ * It also keeps what the mod has learned about the car, and the preconditioning
+ * journal, in its own data folder (State), so that each app process of the mod
+ * reads one copy: GPM's (Android Auto), where the learning runs, and the CarPlay
+ * half's (com.tcc.iap2server), which can't read GPM's private files. (HMG-API's
+ * publish/use only works inside one process.)
+ *
+ *   get <key>                 -> ok <value>, or "ok -" when there is none
+ *   put <key> <value>         -> ok
+ *   forget <key>              -> ok
+ *   journal                   -> ok 1 / ok 0: a preconditioning request may be ours
+ *   journal 1|0               -> ok
+ *
+ * The keys (State.KEYS) and their values:
+ *   capacity_wh   "<Wh> <1|0>": usable capacity learned from the BMS energy, 1 when
+ *                 from charges at 60% or more (EvModelSender's capacity_wh file)
+ *   road_scale    "<sum> <n>": RoadLearn's file
+ *   charge_curve  ChargeLearn's file, its lines joined by ";"
+ *   dc_curve      "<Wh>:<W> ..." the DC charge curve Maps gets (block 4.1): 11
+ *                 points, energy at this car's capacity, charger-side power,
+ *                 learned where ChargeLearn has learned
+ * A value is numbers, spaces, ':' and ';' only, at most State.MAX characters.
+ * GPM writes them (the mod's SharedState, after each change); the CarPlay half
+ * reads them.
+ *
+ * Who may ask (allowed()): GPM, system and root anything; the CarPlay service
+ * app only ping, get and journal (reading). Anyone else is refused (the peer's
  * uid is checked).
  *
  * A stop goes to HMG-API only while this mod holds the conditioning request
@@ -52,6 +79,8 @@ public final class RelayService {
     static volatile String sMod = MOD;
     static final String SOCKET = "egmp-aa-ev.relay";
     static final String GPM = "com.google.android.projection.sink";
+    /** the CarPlay half runs in the iAP2 service app */
+    static final String CARPLAY = "com.tcc.iap2server";
     static final int SYSTEM_UID = 1000;
     static final int KM_MAX = 2046, MIN_MAX = 1022;
 
@@ -85,17 +114,19 @@ public final class RelayService {
         HmgApi api = HmgApi.connect();
         String data = System.getenv("HMGAPI_DATA");
         sOwned = new Owned(data == null ? null : new java.io.File(data, "conditioning.owned"));
+        sState = new State(data == null ? null : new java.io.File(data, "state"));
         String who = api.mod();
         if (who != null && who.startsWith(MOD)) {
             sMod = who;
         }
         int gpm = uidOf(GPM);
+        int carplay = uidOf(CARPLAY);
         LocalServerSocket server = new LocalServerSocket(SOCKET);
-        log("relay up as " + who + " on @" + SOCKET + " (GPM uid " + gpm + ")");
+        log("relay up as " + who + " on @" + SOCKET + " (GPM uid " + gpm + ", CarPlay uid " + carplay + ")");
         while (true) {
             LocalSocket c = server.accept();
             try {
-                serve(api, c, gpm);
+                serve(api, c, gpm, carplay);
             } catch (Throwable t) {
                 log("request failed: " + t);
             } finally {
@@ -108,32 +139,145 @@ public final class RelayService {
         }
     }
 
-    static void serve(HmgApi api, LocalSocket c, int gpm) throws Exception {
+    static void serve(HmgApi api, LocalSocket c, int gpm, int carplay) throws Exception {
         c.setSoTimeout(5000);
         OutputStream out = c.getOutputStream();
         Credentials cr = c.getPeerCredentials();
         int uid = cr == null ? -1 : cr.getUid();
-        if (uid != gpm && uid != SYSTEM_UID && uid != 0) {
-            out.write(("err not allowed for uid " + uid + "\n").getBytes("UTF-8"));
-            log("refused a request from uid " + uid);
-            return;
-        }
         BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
         String line = in.readLine();
-        String answer = answer(api, sOwned, line == null ? "" : line.trim());
-        if (!"ping".equals(line == null ? "" : line.trim())) {
+        line = line == null ? "" : line.trim();
+        if (!allowed(line, uid, gpm, carplay)) {
+            out.write(("err not allowed for uid " + uid + "\n").getBytes("UTF-8"));
+            log("refused " + verb(line) + " from uid " + uid);
+            return;
+        }
+        String answer = answer(api, sOwned, sState, line);
+        if (!quiet(line)) {
             log(line + " -> " + answer);
         }
         out.write((answer + "\n").getBytes("UTF-8"));
         out.flush();
     }
 
+    /** the request's first word */
+    static String verb(String line) {
+        int sp = line.indexOf(' ');
+        return sp < 0 ? line : line.substring(0, sp);
+    }
+
+    /** reads aren't logged: SharedState and the CarPlay half ask often */
+    static boolean quiet(String line) {
+        String v = verb(line);
+        return "ping".equals(v) || "get".equals(v) || "journal".equals(line);
+    }
+
+    /**
+     * May this uid make this request? GPM, system and root anything; the CarPlay
+     * service app (where it has a uid of its own) only reads: ping, get, journal.
+     */
+    static boolean allowed(String line, int uid, int gpm, int carplay) {
+        if ((uid == gpm && gpm > 0) || uid == SYSTEM_UID || uid == 0) {
+            return true;
+        }
+        if (uid == carplay && carplay > 0) {
+            String v = verb(line);
+            return "ping".equals(v) || "get".equals(v) || "journal".equals(line);
+        }
+        return false;
+    }
+
+    /**
+     * The learned state and the preconditioning journal (the class comment), one file
+     * each in dir, written whole (a temporary file synced, then renamed over it); dir
+     * null: in memory only (the host test).
+     */
+    static final class State {
+        static final java.util.List<String> KEYS =
+                java.util.Arrays.asList("capacity_wh", "road_scale", "charge_curve", "dc_curve");
+        static final int MAX = 600;
+        static final String JOURNAL = "precond.journal";
+        private static final java.util.regex.Pattern VALUE = java.util.regex.Pattern.compile("[0-9eE.:;+\\- ]{1," + MAX + "}");
+
+        final java.io.File dir;
+        private final java.util.Map<String, String> mem = new java.util.HashMap<String, String>();
+
+        State(java.io.File dir) {
+            this.dir = dir;
+        }
+
+        static boolean valid(String value) {
+            return value != null && VALUE.matcher(value).matches() && value.trim().length() > 0;
+        }
+
+        synchronized String get(String key) throws java.io.IOException {
+            if (dir == null) {
+                return mem.get(key);
+            }
+            java.io.File f = new java.io.File(dir, key);
+            if (!f.isFile()) {
+                return null;
+            }
+            BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            try {
+                String v = r.readLine();
+                return valid(v) ? v : null;
+            } finally {
+                r.close();
+            }
+        }
+
+        synchronized void put(String key, String value) throws java.io.IOException {
+            if (dir == null) {
+                mem.put(key, value);
+                return;
+            }
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new java.io.IOException("can't make " + dir);
+            }
+            java.io.File tmp = new java.io.File(dir, key + ".tmp");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+            try {
+                out.write((value + "\n").getBytes("UTF-8"));
+                out.flush();
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+            if (!tmp.renameTo(new java.io.File(dir, key))) {
+                tmp.delete();
+                throw new java.io.IOException("can't write " + key);
+            }
+        }
+
+        synchronized void forget(String key) throws java.io.IOException {
+            if (dir == null) {
+                mem.remove(key);
+                return;
+            }
+            java.io.File f = new java.io.File(dir, key);
+            if (f.isFile() && !f.delete()) {
+                throw new java.io.IOException("can't delete " + key);
+            }
+        }
+    }
+
+    static State sState = new State(null);
+
     /** One request: the answer line. Plain logic around the HMG-API calls (tested in test/RelayTest). */
     static String answer(Commands api, Owned owned, String line) {
+        return answer(api, owned, sState, line);
+    }
+
+    static String answer(Commands api, Owned owned, State state, String line) {
         String[] w = line.split("\\s+");
         try {
             if ("ping".equals(w[0]) && w.length == 1) {
                 return "ok";
+            }
+            String stored = stateAnswer(state, line, w);
+            if (stored != null) {
+                return stored;
             }
             if (("start".equals(w[0]) || "route".equals(w[0])) && w.length == 3) {
                 int km = Integer.parseInt(w[1]);
@@ -184,6 +328,48 @@ public final class RelayService {
         }
     }
 
+    /** get, put, forget and journal (State): the answer, or null for any other request */
+    static String stateAnswer(State state, String line, String[] w) throws java.io.IOException {
+        String v = w[0];
+        if ("journal".equals(v)) {
+            if (w.length == 1) {
+                return state.get(State.JOURNAL) != null ? "ok 1" : "ok 0";
+            }
+            if (w.length == 2 && "1".equals(w[1])) {
+                state.put(State.JOURNAL, "1");
+                return "ok";
+            }
+            if (w.length == 2 && "0".equals(w[1])) {
+                state.forget(State.JOURNAL);
+                return "ok";
+            }
+            return "err journal, journal 1 or journal 0";
+        }
+        if (!"get".equals(v) && !"put".equals(v) && !"forget".equals(v)) {
+            return null;
+        }
+        if (w.length < 2 || !State.KEYS.contains(w[1])) {
+            return "err unknown key " + (w.length < 2 ? "" : w[1]);
+        }
+        if ("get".equals(v) && w.length == 2) {
+            String s = state.get(w[1]);
+            return "ok " + (s == null ? "-" : s);
+        }
+        if ("forget".equals(v) && w.length == 2) {
+            state.forget(w[1]);
+            return "ok";
+        }
+        if ("put".equals(v) && w.length > 2) {
+            String value = line.substring(line.indexOf(w[1]) + w[1].length()).trim();
+            if (!State.valid(value)) {
+                return "err bad value for " + w[1];
+            }
+            state.put(w[1], value);
+            return "ok";
+        }
+        return "err " + v + " " + w[1] + ": wrong number of values";
+    }
+
     private static final java.util.regex.Pattern STATUS =
             java.util.regex.Pattern.compile("ok ([a-z_]+)(?: \\(([^()]+)\\))?");
 
@@ -208,13 +394,13 @@ public final class RelayService {
         return running && m.group(2) != null ? m.group(2) : "";
     }
 
-    static String answer(final HmgApi api, Owned owned, String line) {
+    static String answer(final HmgApi api, Owned owned, State state, String line) {
         return answer(new Commands() {
             @Override
             public String command(String name, String... a) throws Exception {
                 return api.command(name, a);
             }
-        }, owned, line);
+        }, owned, state, line);
     }
 
     /** HMG-API's command call, behind an interface for the host test. */
