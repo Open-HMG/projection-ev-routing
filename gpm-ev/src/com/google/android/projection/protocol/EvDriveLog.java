@@ -121,6 +121,7 @@ public final class EvDriveLog {
         "clim_mode_raw", "clim_ac_raw", "clim_auto_raw", "clim_op_raw",
         "nav_charger_dep_wh", "nav_charger_chg_s",
         "pwr_motor_raw", "pwr_compressor_raw", "pwr_other_ecu_raw", "batt_comp_pwr_raw",
+        "can_db_gen",
     };
 
     /** rows go to files in GPM's own folder (EvLogger) */
@@ -486,6 +487,8 @@ public final class EvDriveLog {
             int r = EvCar.hev(f, READ_MAX_AGE_MS);
             v[i++] = r >= 0 ? Integer.valueOf(r) : null;
         }
+        int gen = CanDb.generation();
+        v[i++] = gen >= 0 ? Integer.valueOf(gen) : null;
         if (i != v.length) {
             throw new IllegalStateException("log row has " + i + " values for "
                     + v.length + " columns");

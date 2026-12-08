@@ -386,6 +386,11 @@
       "desc": "A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw"
     },
     {
+      "name": "can_db_gen",
+      "type": "int",
+      "desc": "the car's CAN database generation (HMG-API framework.hev_service.can_db_generation): 2 on E-GMP, below 2 the older signals; blank while not known"
+    },
+    {
       "name": "pack_max_c",
       "type": "number",
       "desc": "highest battery module temperature, \u00b0C"

@@ -379,6 +379,8 @@ Replaying the 2022 EV6's logs (`EV_LOGS=<folder> sh gpm-ev/test/run.sh`, ChargeL
   - no preconditioning under 7.7 kWh (about 10 %);
   - at most 5–8 °C of rise while charging.
 
+**Block 6's drain below CAN database generation 2** (`CanDb.older()`; the Creta Electric): the car doesn't send HEV 0x4f (it reads 65535), so the winter add-on's `6[0]` would be unknown. Its own consumption screen adds up `PWR_E_COMPRESSOR` (0x2a, climate) and `PWR_OTHER_ECU` (0x24, electronics), 10 W per unit, and the add-on sends that sum instead. On a Creta parked at 28 °C on 4 Dec 2026, the climate at LO with fan 9 read 96 + 52 while the screen showed Climate 0.96 kW and Electronics 0.52 kW. Sending is the add-on's own: only with `winter_model` on.
+
 **`block4_flat_test`** (off) sets every 4.1 power to 150 kW after 8.1 has been integrated from the real curve. If Maps' planned charging minutes move, Maps reads 4.1 as a charge limit. If they don't, it is the regen limit, as v1.2 says.
 
 Host tests: `hmgapi-mod/test/WinterTest.java`. protoc decodes the model plus the add-on with the blocks merged: 16 charger rows and 4 temperature sets. Not yet on a car.
