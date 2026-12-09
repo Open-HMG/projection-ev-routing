@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """The mod's two builds, from hmgapi-mod/mod.json and settings.json:
 
-  egmp-aa-ev             as written: requires the Wireless CarPlay + Android Auto mod, whose
-                         Android Auto library patch hands over Maps' route data, which
-                         battery preconditioning needs.
+  egmp-aa-ev             as written, HMG-API 2.0 or newer: CarPlay Identity (carplay-identity) and
+                         the Wireless CarPlay + Android Auto mod (2.x or 3.x) are optional
+                         requirements. With either one's CarPlay identification API the CarPlay
+                         half (carplay/) runs; without (no iPhone), the Android Auto half runs
+                         alone. Neither needs a Wi-Fi chip for this mod. The 2.0 floor is because
+                         HMG-API before 2.0 reads an optional requirement as a plain one, and the
+                         two providers conflict. Maps' route data (battery preconditioning):
+                         Wireless 2.x's turn-by-turn library patch, Phone Turn-by-Turn's, or else
+                         its own copy of that patch, as the standalone build carries.
   egmp-aa-ev-standalone  no Wireless mod: wired Android Auto or the car's own wireless
                          Android Auto. Everything, preconditioning included where it has the
                          route data: it carries the Wireless mod's turn-by-turn library
                          recipes itself (hmgapi-mod/route/, credited there), each merged with
                          the energy model's recipe for the same library build, since HMG-API
-                         applies one recipe per library for a mod. No "requires". Each
-                         conflicts with the other.
+                         applies one recipe per library for a mod. No "requires", and so no
+                         CarPlay half. Each conflicts with the other.
 
   variants.py <full|standalone> <out dir>    writes mod.json and settings.json there
 """
@@ -18,6 +24,10 @@ import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = "egmp-aa-ev-standalone"
+# the CarPlay half's settings (the full build only)
+CARPLAY_SETTINGS = ("carplay_ev", "battery_capacity_wh_override")
+# the CarPlay half's author (Isaac Wisdom, egmp-carplay-ev-routing): credited where it's in the build
+CARPLAY_AUTHORS = ("isaacwisdom",)
 
 
 def standalone(mod, settings):
@@ -28,18 +38,31 @@ def standalone(mod, settings):
     mod["description"] = ("Wired or the car's own wireless Android Auto. Google Maps EV routing: battery, "
                           "charge curves, EV plugs, DC preconditioning. Built for E-GMP; other EVs learn as they go.")
     mod.pop("requires", None)
+    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x
+    mod["hmgapi"] = ">=1.0.0"
     mod["conflicts"] = ["egmp-aa-ev"]
     mod["nemesis_conflicts"] = ["hmgapi.egmp-aa-ev", "aa.ev.model"]
     # HMG-API prefixes the mod's own log lines with its id
     mod["logs"] = dict(mod["logs"], match=["[%s]" % STANDALONE])
+    # no CarPlay half: it needs a CarPlay identification API (CarPlay Identity, or the Wireless
+    # mod 2.2+), which only a mod that (optionally) requires one can use (HmgApiEntry.carPlayHalf)
+    mod["name"] = mod["name"].replace(" and CarPlay", "")
+    mod.pop("replaces", None)
+    mod.pop("parts", None)
+    mod["hooks"] = dict(mod["hooks"], points={p: m for p, m in mod["hooks"]["points"].items() if not p.startswith("iap2.")})
+    mod["logs"] = dict(mod["logs"], tags=[t for t in mod["logs"]["tags"] if t != "CarPlayEV"])
+    mod["authors"] = [a for a in mod["authors"] if a not in CARPLAY_AUTHORS]
+    mod["license"] = "AGPL-3.0"
     keep = []
     for s in settings["settings"]:
+        if s["key"] in CARPLAY_SETTINGS:
+            continue
         if s["key"] == "preconditioning":
-            old = "Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
+            old = ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
+                   "Phone Turn-by-Turn, or this mod's own Android Auto library patch")
             assert old in s["description"], "settings.json preconditioning text changed: update variants.py"
             s = dict(s, description=s["description"].replace(old,
-                "Needs Maps' route data, which this build's Android Auto library patch adds on the "
-                "library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."))
+                "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch"))
         keep.append(s)
     return mod, dict(settings, settings=keep)
 
@@ -56,11 +79,14 @@ def body(text):
 
 def route_recipes(mod, out):
     """
-    The standalone build's library recipes: for each Wireless turn-by-turn recipe
+    Both builds' library recipes: for each Wireless turn-by-turn recipe
     (route/aa-tbt-<md5>), one recipe with the energy model's patches for that build too
     (ev-sensor-route-<md5>), or the route data alone (route-<md5>). They go first in
     hooks.native, before the energy model's own recipes (which still apply where the
-    route data's don't fit); HMG-API applies the first that fits.
+    route data's don't fit); HMG-API applies the first that fits. Beside Wireless 2.x (the full build
+    requires it, so loads after it) its own turn-by-turn patch is on those bytes first, and the energy
+    model's alone fits; beside Wireless 3.0 (no library patch) the route data is ours; beside Phone
+    Turn-by-Turn ours waits for its patch (HmgApiEntry.yieldRoute), and the energy model's fits.
     """
     os.makedirs(os.path.join(out, "recipes"), exist_ok=True)
     names = []
@@ -72,13 +98,13 @@ def route_recipes(mod, out):
         ev = os.path.join(RECIPES, "ev-sensor-%s.recipe" % md5)
         if os.path.exists(ev):
             rid = "ev-sensor-route-" + md5
-            parts = ["# egmp-aa-ev-standalone: ev-sensor-%s (the energy model) and the Wireless mod's" % md5,
+            parts = ["# egmp-aa-ev: ev-sensor-%s (the energy model) and the Wireless mod's" % md5,
                      "# aa-tbt-%s (Maps' route data, copied unchanged: hmgapi-mod/route/) in one recipe," % md5,
                      "# since HMG-API applies one recipe per library for a mod.",
                      "id " + rid, "file /system/lib/" + LIB] + body(open(ev).read()) + body(tbt)
         else:
             rid = "route-" + md5
-            parts = ["# egmp-aa-ev-standalone: the Wireless mod's aa-tbt-%s (Maps' route data, copied" % md5,
+            parts = ["# egmp-aa-ev: the Wireless mod's aa-tbt-%s (Maps' route data, copied" % md5,
                      "# unchanged: hmgapi-mod/route/); no energy model recipe for this build yet.",
                      "id " + rid, "file /system/lib/" + LIB] + body(tbt)
         with open(os.path.join(out, "recipes", rid + ".recipe"), "w") as w:
@@ -86,6 +112,45 @@ def route_recipes(mod, out):
         names.append("recipes/%s.recipe" % rid)
     nat = mod["hooks"]["native"]
     nat[LIB] = names + nat[LIB]
+    return route_sites(mod, out)
+
+
+def site_names(lines):
+    return {l.split()[1] for l in lines if l.split()[:1] == ["site"]}
+
+
+def route_sites(mod, out):
+    """
+    The same for the relocatable recipes (hooks.native_sites, HMG-API 2.0): for each of
+    projection-tbt's aa-tbt*.sites (route/, one per combination of the library's string
+    helpers), one recipe with recipes/ev-sensor.sites in it too (ev-sensor-route*.sites)
+    ahead of ev-sensor.sites, and the route data alone (route*.sites) after it, for builds
+    the energy model's sites don't fit. HMG-API tries them in order and takes the first
+    that fits, so a build gets both where both fit, else the energy model's (beside
+    projection-tbt, whose patch is on those bytes first), else the route data's.
+    """
+    ev = body(open(os.path.join(RECIPES, "ev-sensor.sites")).read())
+    both, alone = [], []
+    for f in sorted(os.listdir(ROUTE), key=lambda f: (f != "aa-tbt.sites", f)):
+        if not (f.startswith("aa-tbt") and f.endswith(".sites")):
+            continue
+        suffix = f[len("aa-tbt"):-len(".sites")]
+        tbt = body(open(os.path.join(ROUTE, f)).read())
+        clash = site_names(ev) & site_names(tbt)
+        assert not clash, "ev-sensor.sites and route/%s both name site %s" % (f, ", ".join(sorted(clash)))
+        for rid, head, lines, to in (
+                ("ev-sensor-route" + suffix,
+                 ["# egmp-aa-ev: recipes/ev-sensor.sites (the energy model) and projection-tbt's",
+                  "# %s (Maps' route data, copied unchanged: hmgapi-mod/route/) in one" % f,
+                  "# relocatable recipe, since HMG-API applies one recipe per library for a mod."], ev + tbt, both),
+                ("route" + suffix,
+                 ["# egmp-aa-ev: projection-tbt's %s (Maps' route data, copied unchanged:" % f,
+                  "# hmgapi-mod/route/), for builds recipes/ev-sensor.sites doesn't fit."], tbt, alone)):
+            with open(os.path.join(out, "recipes", rid + ".sites"), "w") as w:
+                w.write("\n".join(head + ["id " + rid, "file /system/lib/" + LIB] + lines) + "\n")
+            to.append("recipes/%s.sites" % rid)
+    ns = mod["hooks"]["native_sites"]
+    ns[LIB] = both + ns[LIB] + alone
     return mod
 
 
@@ -95,10 +160,10 @@ def main():
     settings = json.load(open(os.path.join(HERE, "settings.json")))
     if kind == "standalone":
         mod, settings = standalone(mod, settings)
-        mod = route_recipes(mod, out)
     elif kind != "full":
         sys.exit("variants.py: full or standalone, not %r" % kind)
     os.makedirs(out, exist_ok=True)
+    mod = route_recipes(mod, out)   # both builds: see route_recipes
     for name, d in (("mod.json", mod), ("settings.json", settings)):
         with open(os.path.join(out, name), "w") as f:
             json.dump(d, f, indent=2, ensure_ascii=False)

@@ -7,6 +7,8 @@ import org.json.*;
 public final class VehicleSource {
     static final long AUXILIARY_WINDOW_NS=60000000000L;
     static final int AUXILIARY_ROUND_W=25;
+    /** after the first average, a new one is sent only this far from the last (Maps re-plans on a change) */
+    static final int AUXILIARY_STEP_W=400;
     static final int CAPACITY_TOLERANCE_WH=1000;
     public static final class Snapshot {
         public final int[] values;
@@ -21,6 +23,11 @@ public final class VehicleSource {
     private final JSONObject capacityProfiles;
     private final String consumption;
     private int maxWh;
+    /** the Android Auto half's learned capacity in use (useLearned), 0: the bundled profiles */
+    private int learnedWh;
+    private final int overrideWh;
+    private final double[] wPerHReference;
+    private final double efficiency;
     private String charging,batterySource="unresolved";
     private String batterySelectionEvent;
     public final String displayName;
@@ -37,7 +44,11 @@ public final class VehicleSource {
             if(started<0)started=now;
             else if(now<started){started=now;sum=0;count=0;}
             if(now-started>=AUXILIARY_WINDOW_NS){
-                if(count>0){published=(int)(Math.round(((double)sum/count)/AUXILIARY_ROUND_W)*AUXILIARY_ROUND_W);averaged=true;}
+                if(count>0){
+                    int average=(int)(Math.round(((double)sum/count)/AUXILIARY_ROUND_W)*AUXILIARY_ROUND_W);
+                    if(!averaged || Math.abs(average-published)>=AUXILIARY_STEP_W)published=average;
+                    averaged=true;
+                }
                 started=now;sum=0;count=0;
             }
             if(sample!=null){int value=sample.intValue();if(value<0 || value>30000)throw new IllegalArgumentException("auxiliary sample");sum+=value;count++;}
@@ -64,7 +75,14 @@ public final class VehicleSource {
         if(ch.getInt("model_id")!=12582922 || co.getInt("model_id")!=12582921)throw new IllegalArgumentException("contract roles");
         JSONObject cp=ch.getJSONObject("vehicle_parameters"),vp=co.getJSONObject("vehicle_parameters");
         if(cp.getJSONArray("vehicle_energy_axis_wh").length()!=11 || cp.getJSONArray("vehicle_charge_axis_w").length()!=11 || cp.getJSONArray("energy_w_per_h").length()!=21 || vp.getJSONArray("vehicle_consumption_values_wh_per_m").length()!=10)throw new IllegalArgumentException("contract shape");
+        // altitude from the Android Auto half's model (mass, drivetrain loss), not the copied values
+        vp.put("vehicle_altitude_gain_consumption_wh_per_m",ModelContracts.altitudeGainWhPerM(ModelContracts.MASS_KG,ModelContracts.DRIVE_LOSS));
+        vp.put("vehicle_altitude_loss_consumption_wh_per_m",ModelContracts.altitudeLossWhPerM(ModelContracts.MASS_KG,ModelContracts.DRIVE_LOSS));
         consumption=co.toString();bounded(consumption);
+        JSONArray wph=cp.getJSONArray("energy_w_per_h");wPerHReference=new double[wph.length()];
+        for(int i=0;i<wph.length();i++)wPerHReference[i]=wph.getDouble(i);
+        efficiency=cp.getDouble("efficiency_factor");
+        overrideWh=batteryCapacityOverrideWh;
         double aux=co.getJSONObject("vehicle_parameters").getDouble("vehicle_auxiliary_power_w");
         if(Double.isNaN(aux) || Double.isInfinite(aux) || aux<0 || aux>30000)throw new IllegalArgumentException("auxiliary default");
         auxiliaryAverage=new AuxiliaryAverage((int)Math.round(aux));
@@ -101,6 +119,29 @@ public final class VehicleSource {
         maxWh=selected;batterySource="settings_override_profile_"+selected;
         batterySelectionEvent="battery profile selected: source=settings override, profile="+selected+" Wh";
     }
+    /**
+     * The Android Auto half's learned capacity and DC curve (RelayState), read when a
+     * CarPlay session starts and kept for it, so Maps doesn't re-plan for them mid-route.
+     * Used unless the owner chose a capacity (battery_capacity_wh_override): the charging
+     * contract is generated from them (ModelContracts.charging) instead of a bundled
+     * variant, and the current energy is the BMS available energy. Nothing usable read:
+     * what was in use stays (the bundled profiles at first). Returns whether it's in use.
+     */
+    public synchronized boolean useLearned(RelayState.Learned learned){
+        if(overrideWh!=0 || learned==null)return learnedWh>0;
+        int cap=ModelContracts.capacity(learned.capacity);
+        if(cap==0 || learned.dcCurve==null)return learnedWh>0;
+        String generated;
+        try {generated=ModelContracts.charging(cap,learned.dcCurve,wPerHReference,REFERENCE_WH,efficiency);bounded(generated);}
+        catch(Exception bad){batterySelectionEvent="learned values not used: "+bad.getMessage();return learnedWh>0;}
+        boolean changed=cap!=learnedWh || !generated.equals(charging);
+        charging=generated;maxWh=cap;learnedWh=cap;batterySource="learned_capacity_"+cap;
+        if(changed)batterySelectionEvent="battery from the Android Auto half's model: learned capacity="+cap+" Wh, DC curve "+learned.dcCurve;
+        return true;
+    }
+    static final int REFERENCE_WH=77400;
+    synchronized String chargingContract(){return charging;}
+    String consumptionContract(){return consumption;}
     String batterySelection(){return maxWh==0?"automatic_bms":batterySource;}
     synchronized String takeBatterySelectionEvent(){String event=batterySelectionEvent;batterySelectionEvent=null;return event;}
     public static String readFile(String path) throws Exception {
@@ -135,7 +176,7 @@ public final class VehicleSource {
         return (int)Math.floor(percent);
     }
     public synchronized Snapshot poll() throws Exception {
-        Double soc=null;Integer range=null,auxiliarySample=null;long sampledNs=0;
+        Double soc=null;Integer range=null,auxiliarySample=null,availableWh=null;long sampledNs=0;
         try {
             if(adapter==null){
                 ClassLoader parent=(ClassLoader)service.getClass().getMethod("getClassLoader").invoke(service);
@@ -155,22 +196,29 @@ public final class VehicleSource {
             if(hev(27,null)!=2)throw new IOException("CAN generation");
             if(maxWh==0){int raw=hev(3,0x35);long wh=(long)raw*2L;if(wh<10000 || wh>200000)throw new IOException("unexpected BMS energy capacity: raw="+raw+", reported="+wh+" Wh");resolveBattery((int)wh);}
             auxiliarySample=Integer.valueOf(auxiliary(hev(3,0x4f),hev(3,0x24),hev(3,0x33),hev(3,0x43)));
+            // the BMS available energy (learned capacity in use): unreadable, SOC x capacity as before,
+            // without costing the auxiliary sample or the binder
+            if(learnedWh>0){try {int wh=ModelContracts.availableWh(hev(3,0x31),maxWh);availableWh=wh<0?null:Integer.valueOf(wh);}catch(Exception noEnergy){availableWh=null;}}
         } catch(Exception failure){binder=null;capacityFailure=failure;}
         if(maxWh==0)throw new IOException(capacityFailure==null?"BMS energy capacity unavailable":capacityFailure.getMessage());
         long now=System.nanoTime();if(!fresh(sampledNs,now)){soc=null;range=null;}
         int publishedAuxiliary=auxiliaryAverage.update(auxiliarySample,now);
-        return encode(minWh,maxWh,charging,consumption,soc,range,Integer.valueOf(publishedAuxiliary),auxiliaryAverage.hasAverage(),batterySource);
+        return encode(minWh,maxWh,charging,consumption,soc,range,Integer.valueOf(publishedAuxiliary),auxiliaryAverage.hasAverage(),batterySource,availableWh);
     }
     static boolean fresh(long sampled,long now){long age=now-sampled;return sampled!=0 && age>=0 && age<=15000000000L;}
     static Snapshot encode(int min,int max,String ch,String co,Double percent,Integer range,Integer aux,boolean liveAux) throws Exception {
         return encode(min,max,ch,co,percent,range,aux,liveAux,"test");
     }
     static Snapshot encode(int min,int max,String ch,String co,Double percent,Integer range,Integer aux,boolean liveAux,String batterySource) throws Exception {
+        return encode(min,max,ch,co,percent,range,aux,liveAux,batterySource,null);
+    }
+    /** energyWh: the BMS available energy (learned capacity in use), else null: SOC x capacity */
+    static Snapshot encode(int min,int max,String ch,String co,Double percent,Integer range,Integer aux,boolean liveAux,String batterySource,Integer energyWh) throws Exception {
         int[] values={min,max,0,0,0,0,0,0,0};
         if(percent!=null && range!=null){
             double p=percent.doubleValue();int r=range.intValue();
             if(Double.isNaN(p) || Double.isInfinite(p) || p<0 || p>100 || r<0 || r>=2000)throw new IllegalArgumentException("sample");
-            int soc=(int)Math.round(p*1000.0);values[2]=(int)(((long)max*soc+50000L)/100000L);values[3]=soc;values[4]=r;values[5]=soc<=20000?1:0;values[7]=1;
+            int soc=(int)Math.round(p*1000.0);values[2]=energyWh!=null?Math.max(min,Math.min(max,energyWh.intValue())):(int)(((long)max*soc+50000L)/100000L);values[3]=soc;values[4]=r;values[5]=soc<=20000?1:0;values[7]=1;
             if(soc>0){long full=Math.round((double)r*100000.0/soc);if(full>=r && full<2000){values[6]=(int)full;values[8]=1;}}
         }
         JSONObject consumption=new JSONObject(co);

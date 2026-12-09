@@ -42,8 +42,8 @@ The bundled Ioniq 5 charging object:
 |---|---|---|
 | vehicle_auxiliary_power_w | Number, W | Time-based auxiliary load; 400 W startup default, replaced by live or retained power. See [Live data](LIVE-DATA.md). |
 | vehicle_consumption_values_wh_per_m | 10 numbers, Wh/m | Distance-based coefficients; index-selection rules are unresolved. |
-| vehicle_altitude_gain_consumption_wh_per_m | Number, Wh/vertical m | Ascent coefficient, 6.42. |
-| vehicle_altitude_loss_consumption_wh_per_m | Number, Wh/vertical m | Descent coefficient, 4.33; retain the positive value. Apple's precise application is unresolved. |
+| vehicle_altitude_gain_consumption_wh_per_m | Number, Wh/vertical m | Ascent coefficient. Profiles hold 6.42 (copied); 6.35 is sent, from the Android Auto half's model (see below). |
+| vehicle_altitude_loss_consumption_wh_per_m | Number, Wh/vertical m | Descent coefficient; retain the positive value. Profiles hold 4.33 (copied); 5.63 is sent (see below). Apple's precise application is unresolved. |
 
 For scale, 0.2254 Wh/m equals 225.4 Wh/km; a 400 W load over one hour uses 400 Wh. These conversions do not specify Apple's complete routing formula. The ten consumption positions have no verified speed-bin, temperature or city/highway mapping.
 
@@ -60,6 +60,22 @@ The bundled Ioniq 5 consumption object, before runtime auxiliary replacement:
   }
 }
 ```
+
+## From the Android Auto half's model (combined mod)
+
+In the combined mod (`egmp-aa-ev`, [#42](https://github.com/Open-HMG/projection-ev-routing/issues/42)), the Android Auto half learns the car and hands the relay service what it learned. When a CarPlay session starts, `RelayState` reads it and `ModelContracts` builds the contracts from it, unless the owner chose a **Battery capacity** (that override still selects a bundled variant):
+
+| Field | Sent | From |
+|---|---|---|
+| `vehicle_energy_axis_wh`, `vehicle_charge_axis_w` | the DC charge curve Google Maps gets (block 4.1) | relay `dc_curve`: the model's curve, learned per 10 % band from the car's DC stops, at the learned usable capacity |
+| `energy_w_per_h` | the profile's reference sequence × capacity / 77,400 | as the bundled variants were made; its meaning is unresolved |
+| `efficiency_factor` | the profile's (0.95, also the model's charge efficiency) | |
+| current energy (status) | the BMS available energy (HEV `0x31`) | instead of SOC × capacity; the capacity is the learned usable one (relay `capacity_wh`) |
+| `vehicle_altitude_gain_consumption_wh_per_m` | m g / 3600 × (1 + 0.06) = 6.35 | the model's mass (2,200 kg) and drivetrain loss (6 % of wheel power) |
+| `vehicle_altitude_loss_consumption_wh_per_m` | m g / 3600 × (1 − 0.06) = 5.63 | the same, for regen; the copied 4.33 assumed far less back. **Needs a hilly route to check.** |
+| `vehicle_consumption_values_wh_per_m` | unchanged (the profile's) | their positions' meaning is unresolved: road load, the learned scale and the cold penalty aren't mapped until it is |
+
+The contracts are fixed for the session, as the Android Auto half does, so Maps doesn't re-plan for a learned change mid-route. With nothing learned yet (or without the combined mod's relay), the bundled profiles are used exactly as before. At 77.4 kWh the generated Ioniq 5 contract matches the hand-made one except the 53–80 % plateau: 135 kW from the Android Auto half's field data against 160 kW (10→80 % on a 350 kW charger: 19.0 min against 17.4; `hmgapi-mod/test/ContractTest.java`). The EV6 and Ioniq 6 get the same model as the Android Auto half sends Google for them, instead of their copied values.
 
 ## Profiles and editing
 

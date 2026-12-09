@@ -193,8 +193,9 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Phone Turn-by-Turn (projection-tbt, the Wireless mod's turn-by-turn from 3.0) puts the
-     * same route data patch on the same bytes, on wired cars too. With it on, the standalone
-     * build asks for its library patch only after every mod's appLoaded, so projection-tbt's
+     * same route data patch on the same bytes, on wired cars too. With it on, either build
+     * (the full one beside Wireless 3.0, which has no library patch) asks for its library
+     * patch only after every mod's appLoaded, so projection-tbt's
      * goes on first (HMG-API applies the requests in order). Ours (energy model and route
      * data in one recipe) then overlaps it, and HMG-API takes our next recipe that fits:
      * the energy model's alone. Maps' route data comes from projection-tbt, and neither mod
@@ -202,7 +203,7 @@ public final class HmgApiEntry extends ModEntry {
      * build, or GPM's own turn-by-turn), ours goes on whole as before.
      */
     static boolean yieldRoute(String id, java.io.File state) {
-        if (!STANDALONE.equals(id)) return false;
+        if (!STANDALONE.equals(id) && !FULL.equals(id)) return false;
         java.util.Map<?, ?> t = modIn(state, TBT);
         return t != null && Boolean.TRUE.equals(t.get("enabled"));
     }
@@ -258,14 +259,95 @@ public final class HmgApiEntry extends ModEntry {
         return on("live_data");
     }
 
-    /** The mod's library recipes, while its folder is readable (the zygote runs as root). */
+    // ---- the CarPlay half (carplay/, org.egmp.carplay.ev.EvRouting) -----------------
+
+    /** the CarPlay half's entry, in the full build with "carplay_ev" on; null otherwise */
+    static volatile ModEntry sCarPlay;
+    static final String CARPLAY_ENTRY = "org.egmp.carplay.ev.EvRouting";
+    /** the CarPlay half's vehicle profile, which mod.json parts put on the unit for the models it has one for */
+    static final java.io.File PROFILE = new java.io.File("/system/etc/carplay.ev-routing/profile.json");
+
+    /**
+     * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs a
+     * CarPlay identification API, from CarPlay Identity or the Wireless mod 2.2+, which only a
+     * mod that optionally requires them can use), with the "carplay_ev" setting on.
+     */
+    static boolean carPlayHalf(String id, boolean setting) {
+        return FULL.equals(id) && setting;
+    }
+
+    /** the Wireless versions the full build's optional requirement names (mod.json) */
+    static final String WIRELESS_RANGE = ">=2.1.0 <4.0.0-0";
+    /** CarPlay Identity: the CarPlay identification API as a mod of its own (the full build's other optional requirement) */
+    static final String IDENTITY = "carplay-identity", IDENTITY_RANGE = ">=1.0.0-beta.1 <2.0.0-0";
+
+    /**
+     * Whether a mod with the CarPlay identification API the CarPlay half needs is here: CarPlay
+     * Identity, or the Wireless mod (2.2 has it built in), on and in the optional requirement's
+     * range. Neither needs a Wi-Fi chip for this. Without one (an Android phone only) the
+     * CarPlay half stays off and the Android Auto half runs alone. No state, or no version in
+     * it: taken as here (the CarPlay half's own checks still apply).
+     */
+    static boolean identityHere(java.io.File state) {
+        if (!state.isFile()) return true;
+        return providerHere(modIn(state, IDENTITY), IDENTITY_RANGE) || providerHere(modIn(state, WIRELESS), WIRELESS_RANGE);
+    }
+
+    static boolean providerHere(java.util.Map<?, ?> m, String range) {
+        if (m == null || !Boolean.TRUE.equals(m.get("enabled"))) return false;
+        Object v = m.get("version");
+        if (!(v instanceof String)) return true;
+        try {
+            return hmgapi.engine.Version.satisfies((String) v, range);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /**
+     * The mod's library recipes, while its folder is readable (the zygote runs as root);
+     * then the CarPlay half's own zygote work (its vehicle profile, CarPlay Identity's or the
+     * Wireless mod's identification API). Either half failing never stops the other.
+     */
     @Override
     public void zygoteInit(ModContext mod) {
         NativeCheck.load(new java.io.File(mod.dir, "recipes"), mod.id);
+        if (!carPlayHalf(mod.id, mod.settingBoolean("carplay_ev", true))) {
+            return;
+        }
+        if (!PROFILE.isFile()) {
+            // mod.json parts put a profile on the Ioniq 5, Ioniq 6 and EV6 only: no CarPlay half elsewhere
+            mod.log("CarPlay EV routing: no CarPlay profile for this model; Android Auto EV routing runs");
+            return;
+        }
+        if (!identityHere(STATE)) {
+            mod.log("CarPlay EV routing is off: it needs the CarPlay Identity mod (" + IDENTITY + ") for its shared CarPlay"
+                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2, which has it built in). Android Auto EV routing"
+                    + " runs without it");
+            return;
+        }
+        try {
+            ModEntry e = (ModEntry) Class.forName(CARPLAY_ENTRY).newInstance();
+            e.zygoteInit(mod);
+            sCarPlay = e;
+        } catch (Throwable t) {
+            // no profile for this model (mod.json parts), a Wireless mod before 2.2.0-rc.4
+            // (no CarPlay identification API), ...: Android Auto is unaffected
+            mod.error("CarPlay EV routing off on this unit: " + t, null);
+        }
     }
 
     @Override
     public void appLoaded(final ModContext mod, final LoadedApp app) {
+        ModEntry cp = sCarPlay;
+        if (cp != null && !GPM.equals(app.packageName)) {
+            try {
+                cp.appLoaded(mod, app);   // it picks its own app (com.tcc.iap2server)
+            } catch (Throwable t) {
+                mod.error("CarPlay EV routing", t);
+            }
+            return;
+        }
         if (!GPM.equals(app.packageName) || !GPM.equals(app.processName)) {
             return;
         }
@@ -311,6 +393,8 @@ public final class HmgApiEntry extends ModEntry {
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
         }
         startEvRows();
+        // what it learns, copied to the relay service for the mod's other processes (CarPlay)
+        SharedState.start();
         final ClassLoader cl = app.classLoader;
 
         mod.hook(cl, "gpm.sensor_source.init", new MethodHook() {
@@ -568,6 +652,14 @@ public final class HmgApiEntry extends ModEntry {
 
     @Override
     public void onEnabled(ModContext mod, boolean enabled) {
+        ModEntry cp = sCarPlay;
+        if (cp != null) {
+            try {
+                cp.onEnabled(mod, enabled);
+            } catch (Throwable t) {
+                mod.error("CarPlay EV routing", t);
+            }
+        }
         if (!enabled) {
             EvModelSender.stop();
             LiveData.stop();

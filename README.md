@@ -1,21 +1,31 @@
 # EV routing for phone projection (HMG-API): Android Auto and CarPlay
 
 EV routing from the car's live battery data in the phone's own maps, on Hyundai, Kia and
-Genesis Gen5W head units with [HMG-API](https://github.com/Open-HMG/HMG-API):
+Genesis Gen5W head units with [HMG-API](https://github.com/Open-HMG/HMG-API).
+
+One mod from two projects: **Android Auto**, willemcvu's
+[egmp-aa-ev-feat](https://github.com/willemcvu/egmp-aa-ev-feat) ported to HMG-API by
+AwsomeFox; and **CarPlay**, [Isaac Wisdom](https://github.com/isaacwisdom)'s
+[E-GMP CarPlay EV Routing](https://github.com/isaacwisdom/egmp-carplay-ev-routing), now the
+mod's CarPlay half ([`carplay/`](carplay/README.md)).
 
 | | Android Auto (Google Maps) | CarPlay (Apple Maps) |
 |---|---|---|
 | Where | this folder (`hmgapi-mod/`, `gpm-ev/`, `tools/`, `docs/`) | [`carplay/`](carplay/README.md) |
-| Mod id | `egmp-aa-ev`, `egmp-aa-ev-standalone` | `egmp-carplay-ev-routing` |
+| Mod id | `egmp-aa-ev`, `egmp-aa-ev-standalone` | `egmp-aa-ev` from 0.9.0 (was `egmp-carplay-ev-routing`) |
 | From | [egmp-aa-ev-hmg-api](https://github.com/Open-HMG/projection-ev-routing) (AwsomeFox), a fork of [egmp-aa-ev-feat](https://github.com/willemcvu/egmp-aa-ev-feat) (willemcvu) | [egmp-carplay-ev-routing](https://github.com/isaacwisdom/egmp-carplay-ev-routing) (Isaac Wisdom) |
 | Battery % on arrival, charging stops | ✅ | ✅ |
 | Battery preconditioning on the way to a fast charger | ✅ | not yet (no signal found from Apple Maps) |
 | Licence | AGPL-3.0 | GPL-3.0-or-later |
 
-> **Status: the two projects are side by side here, each with its full history, and still
-> build and install as separate mods.** Nothing in either changed in the move except one
-> version range (below). Making them one mod with one settings page is the next step
-> ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)).
+> **Status: one mod, in progress ([#42](https://github.com/Open-HMG/projection-ev-routing/issues/42)).**
+> From 0.9.0, `egmp-aa-ev` carries the CarPlay half too (one `mod.json`, one settings page),
+> and the CarPlay half plans with what the Android Auto half learns about the car
+> ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)). It replaces
+> `egmp-carplay-ev-routing`: HMG-API's catalogue offers it to that mod's owners once it
+> understands `"replaces"` ([HMG-API #543](https://github.com/Open-HMG/HMG-API/pull/543)),
+> carrying the **Battery capacity** setting over; installed by hand, remove the CarPlay mod
+> first (the two never run together). `carplay/` still builds the CarPlay mod alone, too.
 
 The rest of this page is the Android Auto mod's; the CarPlay mod's own page is
 [carplay/README.md](carplay/README.md).
@@ -34,7 +44,7 @@ This fork runs it as a mod for [HMG-API](https://github.com/VysseCodes/HMG-API),
 - An EV HMG-API has a hook map for, any region and software. Made for E-GMP: Hyundai Ioniq 5 (NEEV, NEEV23, NEEV23SE), Kia EV6 (CVEV) and Hyundai Ioniq 6 (CEEV). It also installs on Hyundai's and Kia's other EVs (Kona Electric `OSEV`, Niro EV `DE20EV` `DE22EV` `DEEVPBV` `SG2EV` `SG225EV`, Soul EV `SK3EV` `SK3EV21` `SK3EV22`, Ioniq Electric `AEPEEV`), which **start from E-GMP values and need time to learn the car** (see [Other EVs](#limits)). Hybrids, plug-in hybrids and gas cars aren't offered it. Which builds HMG-API maps: its supported cars list; another build: HMG-API's "Map this car from its files", then **Install anyway…**
 - [HMG-API](https://github.com/VysseCodes/HMG-API) 1.0.0 or newer, installed through [NEMESIS](https://github.com/xwtk/hmg_nemesis)
 - Preconditioning needs Maps' route data, which an Android Auto library patch hands over. Two builds, one or the other (each refuses the other):
-  - **`egmp-aa-ev`**: with HMG-API's **Wireless CarPlay + Android Auto** mod 2.x (2.1.0 or newer, before 3.0; HMG-API won't load this build without it), whose library patch gives the route data. Wireless 3.0 moves that patch to its own mod, Phone Turn-by-Turn (`projection-tbt`); until this build requires that one instead, use the standalone build with Wireless 3.0.
+  - **`egmp-aa-ev`**: HMG-API 2.0 or newer. For Apple Maps' EV routing (CarPlay, wired or wireless) also install **CarPlay Identity** (`carplay-identity`), which tells the iPhone the car is an EV; on Wireless CarPlay + Android Auto 2.2 that's built in. Both are optional requirements: without them, on a car with no Wi-Fi chip or an Android phone, Android Auto EV routing runs and the CarPlay half stays off. Why 2.0: HMG-API before 2.0 reads an optional requirement as a plain one, and CarPlay Identity and Wireless 2.x conflict (on 1.x, use the standalone build). The route data comes from the Wireless mod's turn-by-turn library patch (2.x), from Phone Turn-by-Turn (`projection-tbt`, which has it from Wireless 3.0 on), or else from this build's own copy of that patch, on the library builds listed for the standalone build below.
   - **`egmp-aa-ev-standalone`**: without the Wireless mod: wired Android Auto, or the car's own wireless Android Auto. It carries the Wireless mod's route data patch itself ([credits](#credits)), on the library builds that patch exists for: US 260507 (Ioniq 5, EV6, Ioniq 6), the Canadian Ioniq 5's 260206, and the Ioniq 6's (US 260903, Canada). On another build everything but preconditioning runs. It stays off while a Wireless mod before 3.0 is on (it would take that mod's patch): use `egmp-aa-ev` then. Beside Phone Turn-by-Turn (`projection-tbt`) it runs and leaves the route data patch to that mod ([hmgapi-mod/route/](hmgapi-mod/route/README.md)).
 - The energy model needs an Android Auto library build the mod can patch: the two it ships a patch for (`48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), or, with an HMG-API newer than 1.1.0-rc.2, any build whose code at the three patch places is the same, which HMG-API finds on the unit (see [Limits](#limits)). Elsewhere preconditioning, live battery data and the EV logs still run
 
@@ -67,7 +77,7 @@ Updates install the same way. To remove it: HMG-API app → the mod → remove. 
 
 ### Limits
 
-- **Energy model library builds:** fixed patches for `libautoreceiver_infobank.so` md5 `48ee793a…` (Ioniq 5 and EV6 US 260507, and the EV6 Canada 260206) and `dbfe7bd2…` (Ioniq 6 US 260903 and Canada 260206). The Canadian EV6 and Ioniq 6 builds were identified by [Weab-chan's Canada test fork](https://github.com/Weab-chan/egmp-aa-ev-hmg-api/tree/ioniq-6), whose owner reported the Ioniq 6 working with this patch. For every other build there's one relocatable patch ([`recipes/ev-sensor.sites`](hmgapi-mod/recipes/ev-sensor.sites), HMG-API's `native_sites`): HMG-API after 1.1.0-rc.2 looks for the three places it changes by what the code there looks like (call and branch offsets may differ) and writes nothing unless each is found exactly once. It was made from the US 260507 build and checked there; whether another build's code matches is only known on that car: the mod's log says `ev-sensor-sites … in place`, or why not. It accepts sensor types up to 23, so the battery % curve (26) stays on the fixed-patch builds. On a build it doesn't fit, or an older HMG-API, the model stays off; fuel type, connectors and live battery data still reach Maps, and preconditioning and the logs run. A build can still get a fixed recipe ([`tools/mkrecipe.py`](hmgapi-mod/tools/mkrecipe.py)).
+- **Energy model library builds:** fixed patches for `libautoreceiver_infobank.so` md5 `48ee793a…` (Ioniq 5 and EV6 US 260507, and the EV6 Canada 260206) and `dbfe7bd2…` (Ioniq 6 US 260903 and Canada 260206). The Canadian EV6 and Ioniq 6 builds were identified by [Weab-chan's Canada test fork](https://github.com/Weab-chan/egmp-aa-ev-hmg-api/tree/ioniq-6), whose owner reported the Ioniq 6 working with this patch. For every other build there's one relocatable patch ([`recipes/ev-sensor.sites`](hmgapi-mod/recipes/ev-sensor.sites), HMG-API's `native_sites`): HMG-API after 1.1.0-rc.2 looks for the three places it changes by what the code there looks like (call and branch offsets may differ) and writes nothing unless each is found exactly once. It was made from the US 260507 build and resolves on every Gen5W build of the library in the firmware packages read (10 builds, plus 3 older system images some packages carry), each patch on the same instruction as there; only the US 260507 build has run it on a car. On a car, the mod's log says `ev-sensor-sites … in place`, or why not. It accepts sensor types up to 23, so the battery % curve (26) stays on the fixed-patch builds. On a build it doesn't fit, or an older HMG-API, the model stays off; fuel type, connectors and live battery data still reach Maps, and preconditioning and the logs run. A build can still get a fixed recipe ([`tools/mkrecipe.py`](hmgapi-mod/tools/mkrecipe.py)). Maps' route data (preconditioning) has relocatable recipes too: Phone Turn-by-Turn's `aa-tbt*.sites`, copied into [`hmgapi-mod/route/`](hmgapi-mod/route/README.md), which fit every Gen5W build of the library in the firmware packages read. The mod carries each merged with `ev-sensor.sites` (where both fit) and alone (for a build the energy model's doesn't fit; none among those read), so a car without Phone Turn-by-Turn still gets the route data.
 - **Other EVs (not E-GMP):** the Kona Electric, Niro EV, Soul EV and Ioniq Electric get the Ioniq 5's model to start from. The mod's EV check still turns it off on a pack outside 50–90 kWh (the Ioniq Electric's, the 39 kWh Kona's). Then it **needs time to learn the car**: its highway consumption from steady drives (10 km at 60 km/h or more; on these cars the shipped values count for less, so it's most of the way after about 200 km) and its usable capacity from a charge above 60 %. Until then Maps' arrival % can be well off. Charge times start from E-GMP's 800 V curve, much faster than a 400 V car charges, so Maps plans stops too short until the car has made a DC stop or two at a charger Maps guided it to; on these cars one stop moves most of the way. AC charge times aren't learned. The EV connectors sent are CCS1 and J1772. Use **`egmp-aa-ev-standalone`** on these cars: the Wireless CarPlay + Android Auto mod (2.2) supports only E-GMP cars (and a few others that aren't EVs), so the full build, which requires it, doesn't load, and preconditioning isn't available: the standalone build's route data patch exists only for the E-GMP library builds. Logs from these cars (see the log issue) would let them get their own values.
 - **Preconditioning and HMG-API 1.0's checks:** HMG-API refuses a start when the car isn't READY, Battery Conditioning is off, or the pack is already warm (21 °C / 70 °F on an Ioniq 5), and stops a request if the car's indicator doesn't come on within 2 minutes. After such a timeout, automatic starts wait for a manual one. egmp then cancels for that charging stop, and preconditions again after you start conditioning by hand once.
 - **EV6 calibration:** the EV6 has its own road load, fitted on a 2022 EV6's logs (0.8.0), with the Ioniq 5's 77.4-kWh pack and 800 V charging model and its usable capacity learned from the BMS.
@@ -142,11 +152,31 @@ sh tools/build_release.sh v0.2.0           # USB release zip
 
 ## Roadmap for the combined mod
 
-- **One mod for both phones.** One `mod.json` whose entry class hands each app to the
-  Android Auto or CarPlay half, one settings page, one release. Each half already turns
-  itself off on a car it doesn't know.
-- **One source of car data.** Both halves read the same battery values (state of charge,
-  capacity, temperatures) in their own way today.
+[#42](https://github.com/Open-HMG/projection-ev-routing/issues/42) tracks it. Done, off the car only:
+
+- **One mod for both phones** (0.9.0). `egmp-aa-ev`'s entry (`HmgApiEntry`) hands GPM to the
+  Android Auto half and the iAP2 service (`com.tcc.iap2server`) to the CarPlay half
+  (`carplay/src/java`, `EvRouting`), each failing alone. One settings page: the CarPlay
+  half's `carplay_ev` (on) and its `battery_capacity_wh_override`, the CarPlay mod's own key.
+  Its bridge and profiles go on by model (`parts`, `patches.json`), only with `carplay_ev` on.
+  The standalone build stays Android Auto only (the CarPlay half needs a CarPlay identification
+  API, from CarPlay Identity or the Wireless mod 2.2+, which only a mod that requires one can use). The full build's
+  requirements are optional (HMG-API 2.0): without CarPlay Identity or Wireless 2.2
+  (`HmgApiEntry.identityHere`) the CarPlay half stays off and says so, and the Android Auto
+  half runs alone. The CarPlay half asks `carplay-identity` first, then `wireless-carplay-aa`
+  (`EvRouting.IDENTITY_PROVIDERS`); both publish the same `CarPlayIdentification`. The iAP2 hook
+  points aren't declared in `mod.json`: HMG-API turns all of a mod's hooks off where one
+  declared point is missing, and the Korean EV6's map lacks `iap2.service.on_destroy`; the
+  CarPlay half checks them itself.
+- **One source of car data.** The relay service keeps what the Android Auto half learns
+  (capacity, road load scale, DC charge curve) and the preconditioning journal, for both
+  halves' processes. The CarPlay half's charging contract is the DC curve Google Maps gets,
+  at the learned capacity; its current energy is the BMS available energy; its altitude
+  figures come from the model's mass and drivetrain loss ([carplay/docs/CONTRACTS.md](carplay/docs/CONTRACTS.md)).
+
+Still open: Apple's consumption positions (research), learning DC curves and preconditioning
+from iPhone drives (a car with an iPhone; a charger signal from Apple Maps), and the
+decisions below.
 - **Route data from the Phone Turn-by-Turn mod.** The full Android Auto build needs Maps'
   route data, which the Wireless mod's turn-by-turn library patch provides today
   (`"requires": ["wireless-carplay-aa >=2.1.0"]`). That patch is moving to
@@ -154,8 +184,10 @@ sh tools/build_release.sh v0.2.0           # USB release zip
   (`projection-tbt`); when Wireless 3.0 and that mod are released, the requirement moves
   with it. HMG-API can't yet say "either of these mods", so the switch has to happen in
   one release.
-- **The CarPlay half and Wireless 3.0.** It uses the Wireless mod's shared CarPlay
-  identity, which stays in that mod. Its requirement here now allows Wireless 3.x
+- **The CarPlay half and Wireless 3.0.** The shared CarPlay identity moves out of Wireless
+  3.0 into its own mod, CarPlay Identity (`carplay-identity`), as turn-by-turn moved to
+  Phone Turn-by-Turn: it patches `libiap2session.so`, so it stays a mod rather than part of
+  HMG-API, and it needs no Wi-Fi chip. That mod isn't released yet. Its requirement here now allows Wireless 3.x
   (`>=2.2.0-rc.4 <4.0.0-0`, was `<3.0.0`), and its HMG-API range allows 2.x
   (`>=1.1.0-rc.3 <3.0.0-0`, was `<2.0.0`). Those ranges and `mod.json`'s `repo` link are
   the only changes made to `carplay/` in this repository.
@@ -193,4 +225,4 @@ The standalone build's route data patch is the turn-by-turn library recipes of t
 
 ## License
 
-The Android Auto half and everything outside `carplay/` is [AGPL-3.0](LICENSE), the same as HMG-API. `carplay/` stays GPL-3.0-or-later ([carplay/LICENSE](carplay/LICENSE)); the two can be combined in one work (GPLv3 section 13), each part under its own licence. `third_party/lpatch` stays GPL-3.0 (its own [LICENSE](third_party/lpatch/LICENSE)), which the AGPL allows combining with.
+The Android Auto half and everything outside `carplay/` is [AGPL-3.0](LICENSE), the same as HMG-API. `carplay/` stays GPL-3.0-or-later ([carplay/LICENSE](carplay/LICENSE)); the two can be combined in one work (GPLv3 section 13), each part under its own licence. The combined mod says so for now (`"license": "AGPL-3.0 AND GPL-3.0-or-later"`, both licence texts in the package); one licence for the whole is the owners' decision. `third_party/lpatch` stays GPL-3.0 (its own [LICENSE](third_party/lpatch/LICENSE)), which the AGPL allows combining with.

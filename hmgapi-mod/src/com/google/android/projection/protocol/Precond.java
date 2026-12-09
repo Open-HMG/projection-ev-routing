@@ -239,7 +239,7 @@ public final class Precond {
             HandlerThread t = new HandlerThread(TAG);
             t.start();
             Handler h = new Handler(t.getLooper());
-            sCore = new PrecondCore(new HmgVehicle(), new FileJournal(dir),
+            sCore = new PrecondCore(new HmgVehicle(), new SharedJournal(new FileJournal(dir), null),
                     new PrecondCore.Logger() {
                         @Override
                         public void log(String msg) {
@@ -356,6 +356,52 @@ public final class Precond {
                 }
             } else if (file.exists() && !file.delete()) {
                 throw new IllegalStateException("delete failed");
+            }
+        }
+    }
+
+    /**
+     * The journal in GPM's files dir (as before, and what decides), with a copy in the
+     * relay service (RelayService.State "journal"), so the mod's other processes can see
+     * that a request may be ours (#42: one preconditioning owner whichever phone is
+     * connected). The copy is best effort: the relay not answering never blocks a start
+     * or a cancel, and changes nothing the local journal decides. pending() is either one:
+     * a copy left by an earlier process makes the next one cancel (never start), as the
+     * local file does.
+     */
+    static final class SharedJournal implements PrecondCore.Journal {
+        private final PrecondCore.Journal local;
+        private final Relay.Transport relay;
+
+        /** relay null: Relay.sTransport, read at each call */
+        SharedJournal(PrecondCore.Journal local, Relay.Transport relay) {
+            this.local = local;
+            this.relay = relay;
+        }
+
+        @Override
+        public boolean pending() throws Exception {
+            boolean mine = local.pending();   // throws as before: no files dir, no automatic start
+            return mine || "ok 1".equals(ask("journal"));
+        }
+
+        @Override
+        public void set(boolean owned) throws Exception {
+            if (owned) {
+                local.set(true);   // recorded here before any transmission, as before
+                ask("journal 1");
+            } else {
+                ask("journal 0");
+                local.set(false);
+            }
+        }
+
+        /** the relay's answer, or null when it doesn't answer */
+        private String ask(String request) {
+            try {
+                return (relay != null ? relay : Relay.sTransport).exchange(request);
+            } catch (Throwable t) {
+                return null;
             }
         }
     }

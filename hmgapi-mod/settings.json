@@ -61,7 +61,7 @@
       "default": true,
       "title": "Precondition the battery on the way to a DC fast charger",
       "apply": "restart",
-      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs the route data the Wireless CarPlay + Android Auto mod's turn-by-turn adds."
+      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
     },
     {
       "key": "precond_min_kw",
@@ -122,6 +122,30 @@
       "title": "EV logs: to a USB drive only",
       "apply": "restart",
       "description": "Writes the EV log straight to a USB drive that has an egmp-aa-ev-logs folder, and nothing to the head unit's own storage. With no such drive plugged in, nothing is logged. A drive plugged in mid-drive starts logging within a minute. Turn the car off before taking the drive out, or the last minute may be missing. Logs already on the head unit stay there and are still copied to the drive. Needs EV logs on."
+    },
+    {
+      "key": "carplay_ev",
+      "type": "toggle",
+      "default": true,
+      "title": "EV routing for Apple Maps (CarPlay)",
+      "apply": "restart",
+      "description": "Apple Maps' EV routing through CarPlay (the CarPlay half: Isaac Wisdom's E-GMP CarPlay EV Routing mod): battery level, charging stops and charge times. Ioniq 5, Ioniq 6 and EV6 only, and only with the CarPlay Identity mod (or the Wireless CarPlay + Android Auto mod 2.2, which has it built in): it tells the iPhone the car is an EV. Neither needs a Wi-Fi chip for this; wired CarPlay works. Without either, Android Auto EV routing still runs. After the first Android Auto use it plans with what this mod has learned about the car (usable capacity, DC charge curve); until then with the bundled profile. On iPhone, add the car in Apple Maps (profile picture, Vehicles) after re-pairing. Apply changes and reboot after changing it."
+    },
+    {
+      "key": "battery_capacity_wh_override",
+      "type": "choice",
+      "default": "auto",
+      "title": "CarPlay: battery capacity",
+      "description": "Automatic uses the usable capacity this mod has learned from the BMS (and the learned DC charge curve), or until it has learned one, the bundled profile the BMS capacity selects. Choose a value only when that is wrong: Apple Maps then gets the bundled profile for it, as the CarPlay mod did.",
+      "warning": "The selected capacity must be available for this vehicle. Apply changes and fully reboot after changing it.",
+      "options": [
+        { "value": "auto", "title": "Automatic (learned, or BMS)" },
+        { "value": "53000", "title": "53 kWh (Ioniq 6 only)" },
+        { "value": "58000", "title": "58 kWh" },
+        { "value": "72600", "title": "72.6 kWh (Ioniq 5 only)" },
+        { "value": "77400", "title": "77.4 kWh" },
+        { "value": "84000", "title": "84 kWh" }
+      ]
     }
   ]
 }

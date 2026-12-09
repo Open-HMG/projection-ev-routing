@@ -35,14 +35,22 @@ public final class EvRouting extends ModEntry {
         try {int wh=Integer.parseInt(value);if(wh>0)return wh;}catch(NumberFormatException ignored){}
         throw new IllegalArgumentException("invalid battery_capacity_wh_override="+value);
     }
+    /** the mods that publish the CarPlay identification API, in the order asked: CarPlay Identity,
+     *  then Wireless 2.2 (which has it built in; the two conflict, so at most one is loaded) */
+    static final String[] IDENTITY_PROVIDERS={"carplay-identity","wireless-carplay-aa"};
     private static CarPlayIdentification identityApi(ModContext mod) {
-        Object published=mod.use("wireless-carplay-aa",CarPlayIdentification.SERVICE);
-        if(!(published instanceof CarPlayIdentification)){
-            mod.log("CarPlayEV: wireless-carplay-aa did not publish "+CarPlayIdentification.SERVICE
-                +"; continuing without the vehicle identity contribution");
-            return null;
+        for(String provider:IDENTITY_PROVIDERS){
+            Object published;
+            try{published=mod.use(provider,CarPlayIdentification.SERVICE);}
+            catch(RuntimeException e){published=null;}   // listed but not loaded (an optional requirement)
+            if(published instanceof CarPlayIdentification){
+                mod.log("CarPlayEV: CarPlay identification from "+provider);
+                return (CarPlayIdentification)published;
+            }
         }
-        return (CarPlayIdentification)published;
+        mod.log("CarPlayEV: neither carplay-identity nor wireless-carplay-aa published "+CarPlayIdentification.SERVICE
+            +"; continuing without the vehicle identity contribution");
+        return null;
     }
     private static CarPlayIdentification.VehicleIdentity vehicleIdentity(JSONObject profile) throws Exception {
         String name=profile.getJSONObject("vehicle").getString("display_name");
@@ -68,18 +76,29 @@ public final class EvRouting extends ModEntry {
         String[] points={"iap2.service.on_create","iap2.service.on_destroy","iap2.service.on_bind","iap2.service.native_handle","iap2.service.native_lock"};
         for(String id:points)if(!Points.has(id)){mod.error("CarPlayEV: missing hook map "+id+"; inactive",null);return;}
         runningMod=mod;part=mod.appPart(app,"org.egmp.carplay.ev.app.AppProvider");
-        mod.hook(app.classLoader,"iap2.service.on_create",new MethodHook(){
+        observe(mod,app.classLoader,"iap2.service.on_create",new MethodHook(){
             protected void afterHookedMethod(Param p) throws Throwable {
-                if(p.hasThrowable())return;
+                if(p.hasThrowable() || !mod.enabled())return;
                 // All native calls must resolve in the app-part loader.
                 Class<?> bridge=mod.appPart(app,"org.egmp.carplay.ev.app.NativeBridge");
                 bridge.getMethod("load",String.class).invoke(null,"/system/lib/libcarplayev.so");
                 part.getMethod("start",ModContext.class,LoadedApp.class,Object.class,String.class,int.class).invoke(null,mod,app,p.thisObject,profile,Integer.valueOf(batteryCapacityOverrideWh));
             }
         });
-        mod.hook(app.classLoader,"iap2.service.on_destroy",new MethodHook(){
+        observe(mod,app.classLoader,"iap2.service.on_destroy",new MethodHook(){
             protected void beforeHookedMethod(Param p) throws Throwable {stop();}
         });
+    }
+    /**
+     * An observe hook on an iAP2 point: through mod.hook where mod.json declares it (the
+     * CarPlay mod), else on the point's method directly. The combined mod (egmp-aa-ev)
+     * doesn't declare the iAP2 points: HMG-API keeps all of a mod's hooks off on a car whose
+     * map lacks one declared point, and the Korean EV6's lacks iap2.service.on_destroy, which
+     * would take the Android Auto half's hooks with it. Points.has() above has checked them.
+     */
+    static void observe(ModContext mod,ClassLoader cl,String point,MethodHook hook) throws Throwable {
+        try {mod.hook(cl,point,hook);}
+        catch(IllegalStateException undeclared){Bridge.hookMethod(Points.method(cl,point),hook);}
     }
     private void stop() throws Throwable {if(part!=null)part.getMethod("stop").invoke(null);}
     public void onEnabled(ModContext mod,boolean enabled) throws Throwable {

@@ -24,6 +24,17 @@ for that build: `ev-sensor-route-<md5>` (the energy model's patches and these, s
 HMG-API applies one recipe per library for a mod) or `route-<md5>` where there's no
 energy model recipe. To update: copy the newer files here from a projection-tbt release.
 
+`aa-tbt*.sites` are projection-tbt's relocatable versions of the same patch (HMG-API 2.0
+`native_sites`; [Open-HMG/projection-tbt#13](https://github.com/Open-HMG/projection-tbt/pull/13),
+copied unchanged), one per combination of the library's two string helper copies, which
+between them fit every Gen5W build of the library in the firmware packages read
+(projection-tbt's `docs/aa-tbt-sites.md` has the table). `variants.py` makes the same pairs
+from them for both builds: `ev-sensor-route*.sites` (with `recipes/ev-sensor.sites`), listed
+before `ev-sensor.sites` in `native_sites`, and `route*.sites` (the route data alone) after it,
+for a build `ev-sensor.sites` doesn't fit (none among the packages read). HMG-API tries them after the fixed recipes, in
+order, and takes the first that fits; `test/sites-test.sh` checks the merged one resolves to
+the two parts together.
+
 The standalone build stays off beside a Wireless mod before 3.0 (which carries these
 recipes itself; use the full build there). Beside projection-tbt it runs, and asks for
 its library patch after projection-tbt's: HMG-API refuses the second recipe on the same

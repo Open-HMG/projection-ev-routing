@@ -153,6 +153,10 @@ public final class ModTest {
         int[] out = HmgApiEntry.withSensor(in, 23);
         check("23 added", out.length == 4 && out[3] == 23);
         check("23 added once", HmgApiEntry.withSensor(out, 23) == out);
+        check("the CarPlay half runs in the full build with carplay_ev on, never in the standalone one",
+                HmgApiEntry.carPlayHalf("egmp-aa-ev", true) && !HmgApiEntry.carPlayHalf("egmp-aa-ev", false)
+                && !HmgApiEntry.carPlayHalf("egmp-aa-ev-standalone", true));
+        check("its entry is the CarPlay mod's", HmgApiEntry.CARPLAY_ENTRY.equals("org.egmp.carplay.ev.EvRouting"));
     }
 
     /** LiveData: the fuel and odometer reports Android Auto apps read (CarInfo) */
@@ -317,11 +321,37 @@ public final class ModTest {
                     + "\"projection-tbt\": {\"enabled\": true, \"version\": \"1.0.0-beta.1\"}}}").getBytes("UTF-8"));
             check("Wireless 3.0.0 and projection-tbt on: the standalone one runs", !HmgApiEntry.standDown("egmp-aa-ev-standalone", st));
             check("... and its library patch goes on after projection-tbt's", HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));
-            check("... the full build never yields", !HmgApiEntry.yieldRoute("egmp-aa-ev", st));
+            check("... the full build's too (beside Wireless 3.0 it carries the route data patch as well)", HmgApiEntry.yieldRoute("egmp-aa-ev", st));
             java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev-standalone\": {\"enabled\": true}, "
                     + "\"projection-tbt\": {\"enabled\": true}}}").getBytes("UTF-8"));
             check("projection-tbt alone (wired car): the standalone one runs", !HmgApiEntry.standDown("egmp-aa-ev-standalone", st));
             check("... and yields its route patch", HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));
+            // Wireless is the full build's optional requirement: the CarPlay half needs it, Android Auto doesn't
+            check("... the full build alone with it (no Wireless): no CarPlay identity, the CarPlay half stays off",
+                    !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true, \"version\": \"3.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 3.0.0 on: the CarPlay half runs", HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": false, \"version\": \"3.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 3.0.0 turned off: the CarPlay half stays off", !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true, \"version\": \"4.0.0\"}}}").getBytes("UTF-8"));
+            check("Wireless 4.0.0 (out of the range): the CarPlay half stays off", !HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true}}}").getBytes("UTF-8"));
+            check("Wireless on, no version in the state: taken as here", HmgApiEntry.identityHere(st));
+            check("no state file: taken as here (HMG-API checks the requirement)", HmgApiEntry.identityHere(new java.io.File(st.getPath() + ".none")));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"carplay-identity\": {\"enabled\": true, \"version\": \"1.0.0-beta.1\"}}}").getBytes("UTF-8"));
+            check("CarPlay Identity on, no Wireless (no Wi-Fi chip, wired CarPlay): the CarPlay half runs", HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"carplay-identity\": {\"enabled\": false, \"version\": \"1.0.0\"}, "
+                    + "\"wireless-carplay-aa\": {\"enabled\": true, \"version\": \"3.0.0\"}}}").getBytes("UTF-8"));
+            check("CarPlay Identity off, Wireless 3.0.0 on: taken as here (the CarPlay half asks both, logs if neither has it)", HmgApiEntry.identityHere(st));
+            java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev\": {\"enabled\": true}, "
+                    + "\"carplay-identity\": {\"enabled\": true, \"version\": \"2.0.0\"}}}").getBytes("UTF-8"));
+            check("CarPlay Identity 2.0.0 (out of the range): the CarPlay half stays off", !HmgApiEntry.identityHere(st));
             java.nio.file.Files.write(st.toPath(), ("{\"mods\": {\"egmp-aa-ev-standalone\": {\"enabled\": true}, "
                     + "\"projection-tbt\": {\"enabled\": false}}}").getBytes("UTF-8"));
             check("projection-tbt off: nothing to yield to", !HmgApiEntry.yieldRoute("egmp-aa-ev-standalone", st));

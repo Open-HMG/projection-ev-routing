@@ -653,6 +653,17 @@ public final class EvModelSender {
         return halfPct <= zero ? -1f : (float) availWh * (200f - zero) / (halfPct - zero);
     }
 
+    /**
+     * A capacity sample from EvDriveLog's row (every few seconds whenever the head unit is
+     * on), outside an Android Auto session: with an iPhone connected, or no phone, the
+     * capacity is learned too. During a session the sender's own ticks feed it, as before.
+     */
+    static void learnCapacityRow(int halfPct, int availWh) {
+        if (!aaActive()) {
+            learnCapacity(halfPct, availWh);
+        }
+    }
+
     /** One capacity sample (energy at 100% display) into the estimate. */
     private static void learnCapacity(int halfPct, int availWh) {
         synchronized (CAP_LOCK) {
@@ -695,6 +706,21 @@ public final class EvModelSender {
         synchronized (CAP_LOCK) {
             loadCapacity();
             return sCapacityEst < 0 ? "nominal" : "bms";
+        }
+    }
+
+    /**
+     * The learned capacity as the relay shares it (SharedState): "<Wh> <1|0>", the Wh exactly
+     * as capacityWh() gives Maps (and as the shared DC curve ends), 1 when from charges at 60%
+     * or more; null until one is learned. Any thread.
+     */
+    static String sharedCapacity() {
+        synchronized (CAP_LOCK) {
+            loadCapacity();
+            if (sCapacityEst < 0) {
+                return null;
+            }
+            return (Math.round(sCapacityEst / 100f) * 100) + (sCapacityGood ? " 1" : " 0");
         }
     }
 

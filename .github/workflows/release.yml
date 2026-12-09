@@ -72,6 +72,9 @@ jobs:
       - name: The HMG-API mod SDK (hmgapi-sdk.json) and its hook maps
         run: sh hmgapi-mod/sdk.sh | sed 's/; export.*//' >> "$GITHUB_ENV"
 
+      - name: clang and lld (the CarPlay half's JNI bridge)
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang lld >/dev/null
+
       - name: Build and test
         env:
           WIRELESS: ${{ github.workspace }}/hmgapi-wireless-cp-aa/wireless-carplay-aa
@@ -82,6 +85,7 @@ jobs:
       - name: Signed packages
         env:
           AUTHOR_KEY: ${{ secrets.HMGAPI_AUTHOR_KEY }}
+          WIRELESS: ${{ github.workspace }}/hmgapi-wireless-cp-aa/wireless-carplay-aa
         run: |
           if [ -z "$AUTHOR_KEY" ]; then
             echo "::error::the HMGAPI_AUTHOR_KEY secret isn't set (Settings -> Secrets and variables -> Actions)"

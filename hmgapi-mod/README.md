@@ -17,8 +17,10 @@ while it runs and patches its library in memory.
 |---|---|
 | `mod.json` | id `egmp-aa-ev`; every EV model HMG-API can map, any region and firmware: the E-GMP cars it's made for, Ioniq 5 (NEEV, NEEV23, NEEV23SE), EV6 (CVEV), Ioniq 6 (CEEV), and the other EVs, which start from E-GMP values (Kona Electric, Niro EV, Soul EV, Ioniq Electric; `HmgApiEntry.egmp` tells them apart, and `RoadLearn` learns them faster). Hooks run where HMG-API has a map, the energy model where a recipe matches the library and the EV check passes; hook points, library recipes, Android Auto fuel/connector types, the `conditioning` command, the USB folder, two services |
 | `hooks.jar` (`src/`) | in GPM: `HmgApiEntry` (the hooks), `EvModelSender`, `Precond`, `EvCar` over `HmgCar` (the car's services by name through HMG-API's hook map), `NativeCheck`, `Relay`; plus NavProto, PrecondCore, EvRowAgg, EvLogger, EvModelTemplate and EvDriveLog shared with the NEMESIS build (`gpm-ev/src`) |
-| `recipes/*.recipe` | egmp's three Android Auto library patches as HMG-API memory recipes, one per library build (`tools/mkrecipe.py`; `48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), each clear of the matching Wireless mod turn-by-turn recipe. Both take sensor types up to 26 (the battery % curve and arrival targets); `48ee793a` also widens `EvConnectorType_IsValid` to 0–14, so the `ev_connector_nacs` setting can add NACS (14) to the connectors. The `dbfe7bd2` window for type 26 was checked against the US build's identical bytes, not the Ioniq 6 file. `NativeCheck` reads them itself, so another build is one more recipe here and in `mod.json`. `recipes/ev-sensor.sites`: the same patches as one relocatable recipe (`native_sites`, HMG-API after 1.1.0-rc.2), for any other build with the same code there; `NativeCheck` reads back what HMG-API resolved for this library (`/data/hmgapi/public/sites/<mod>/`), and `test/sites-test.sh` resolves it with HMG-API's `SiteFind` on a stock library |
-| `relay.jar` (`service/`) | service `relay` (user `system`): sends Precond's requests as HMG-API's `conditioning` command, which HMG-API answers only for a mod's own service |
+| `recipes/*.recipe` | egmp's three Android Auto library patches as HMG-API memory recipes, one per library build (`tools/mkrecipe.py`; `48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), each clear of the matching Wireless mod turn-by-turn recipe. Both take sensor types up to 26 (the battery % curve and arrival targets); `48ee793a` also widens `EvConnectorType_IsValid` to 0–14, so the `ev_connector_nacs` setting can add NACS (14) to the connectors. The `dbfe7bd2` window for type 26 was checked against the US build's identical bytes, not the Ioniq 6 file. `NativeCheck` reads them itself, so another build is one more recipe here and in `mod.json`. `recipes/ev-sensor.sites`: the same patches as one relocatable recipe (`native_sites`, HMG-API after 1.1.0-rc.2), for any other build with the same code there (every Gen5W build of the library in the firmware packages read); `NativeCheck` reads back what HMG-API resolved for this library (`/data/hmgapi/public/sites/<mod>/`), and `test/sites-test.sh` resolves it with HMG-API's `SiteFind` on a stock library |
+| `route/` | Maps' route data: the turn-by-turn library recipes of projection-tbt (and the Wireless mod 2.x), fixed and relocatable (`aa-tbt*.sites`), copied unchanged and credited in `route/README.md`. `variants.py` merges each with the energy model's recipe for the same build (`ev-sensor-route-*`), since HMG-API applies one recipe per library for a mod, and adds each alone (`route-*`) for builds without an energy model recipe that fits |
+| `relay.jar` (`service/`) | service `relay` (user `system`): sends Precond's requests as HMG-API's `conditioning` command, which HMG-API answers only for a mod's own service; keeps what GPM learns (capacity, road scale, DC curve) and the preconditioning journal for the mod's other processes (`get`/`put`/`journal`; the CarPlay half may only read) |
+| CarPlay half (full build) | `carplay/src/java` in `hooks.jar`: `HmgApiEntry` hands `com.tcc.iap2server` to `org.egmp.carplay.ev.EvRouting` (with `carplay_ev` on). `files/libcarplayev.so` (its JNI bridge, built here with clang and ld.lld), `profiles/` and `patches.json`, put on the unit by model (`parts`). `"replaces": ["egmp-carplay-ev-routing <1.0.0"]` and `"conflicts"` it. Its charging contract comes from the relay's `dc_curve` and `capacity_wh` ([carplay/docs/CONTRACTS.md](../carplay/docs/CONTRACTS.md)) |
 | `scripts/offload.sh` | service `offload` (root): copies EV logs to a USB drive with an `egmp-aa-ev-logs` folder |
 | `settings.json` | `energy_model`, `battery_curve`, `preconditioning`, `live_data`, `model_learning`, `ev_log` (all on), `ev_log_usb_only` (off: the EV log goes straight to a USB drive through the `offload` service, nothing to the head unit); Maps' arrival targets `arrival_charger_pct` and `arrival_dest_pct` (0: Maps' own; sent in sensor 26, applied at once while it is on); and the preconditioning thresholds `precond_min_kw` (50), `precond_window_min` (60), `precond_arrival_m` (200), `precond_max_starts` (3): `PrecondCore.Config`, applied at once |
 
@@ -36,10 +38,12 @@ preconditioning), `gpm.receiver.destroy` and
 
 Needs a JDK, the Android SDK (build-tools and a platform `android.jar`; `ANDROID_HOME`)
 and the HMG-API mod SDK `hmgapi-sdk.json` pins (`sh hmgapi-mod/sdk.sh` fetches it, with HMG-API's
-hook maps for the tests; or set `HMGAPI_SDK` and `HMGAPI_MAPS`). No car files.
+hook maps for the tests; or set `HMGAPI_SDK` and `HMGAPI_MAPS`), and for the CarPlay half the
+Wireless mod's source (2.2.0-rc.4 or newer: its CarPlay identification API; `WIRELESS`) and
+clang with ld.lld (`CLANG`, `LLD`: the JNI bridge, for ARM). No car files.
 
 ```bash
-sh hmgapi-mod/build.sh
+WIRELESS=../hmgapi-wireless-cp-aa/wireless-carplay-aa sh hmgapi-mod/build.sh
 ```
 
 ```bash
@@ -65,8 +69,10 @@ sh hmgapi-mod/build.sh ~/hmg-keys/egmp.key
 1. **Remove the NEMESIS build first** (NEMESIS Manager → `aa.ev.model` → uninstall,
    reboot), and HMG Leafia Plus: both replace the files HMG-API hooks, and two energy
    models would go to Maps.
-2. HMG-API 1.0.0 or newer, with its **Wireless CarPlay + Android Auto** mod 2.x (before 3.0)
-   (its turn-by-turn adds Maps' route data, which preconditioning needs).
+2. HMG-API 2.0 or newer (the standalone build: 1.0.0 or newer). For CarPlay EV routing,
+   **CarPlay Identity** (`carplay-identity`), or the **Wireless CarPlay + Android Auto** mod 2.2,
+   which has it built in. Android Auto EV routing needs neither (the route data comes from
+   Wireless 2.x, Phone Turn-by-Turn, or this mod's own library patch).
 3. Hook map: the EV6 US 260507 and Ioniq 6 US 260903 maps are verified; the others
    still need the on-car check. In the HMG-API app's **Settings**, tap **Check the map on this car**
    (hooks run once it passes and the head unit restarts), or turn on **Try unchecked
