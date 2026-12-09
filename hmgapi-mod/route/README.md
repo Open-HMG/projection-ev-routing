@@ -26,8 +26,9 @@ energy model recipe. To update: copy the newer files here from a projection-tbt 
 
 `aa-tbt*.sites` are projection-tbt's relocatable versions of the same patch (HMG-API 2.0
 `native_sites`; [Open-HMG/projection-tbt#13](https://github.com/Open-HMG/projection-tbt/pull/13),
-copied unchanged), one per combination of the library's two string helper copies, which
-between them fit every Gen5W build of the library in the firmware packages read
+copied unchanged), one per combination of the library's string helper copies in use
+(`aa-tbt-ctor3.sites`, for Kia US and Canada 260206, is VysseCodes's), which between them
+fit every Gen5W build of the library in the firmware packages read
 (projection-tbt's `docs/aa-tbt-sites.md` has the table). `variants.py` makes the same pairs
 from them for both builds: `ev-sensor-route*.sites` (with `recipes/ev-sensor.sites`), listed
 before `ev-sensor.sites` in `native_sites`, and `route*.sites` (the route data alone) after it,
