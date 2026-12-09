@@ -4,7 +4,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # release branches too, as HMG-API's ci.yml: a release is cut from what was tested there
+    branches: [main, "release/**"]
   pull_request:
 
 permissions:
