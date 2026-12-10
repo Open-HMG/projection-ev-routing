@@ -231,9 +231,12 @@ check_mod() {
 
     # every hook point the mod declares is in each car's map (the "all hooks are there" check)
     for m in $(for c in "$HMGAPI_MAPS"/*/*/*/*/car.json; do dirname "$c"; done); do
-    r=$(python3 - "$MOD/mod.json" "$m" <<'PY'
-import glob, json, sys
+    r=$(python3 - "$MOD/mod.json" "$m" "$HMGAPI_SDK/aliases.json" <<'PY'
+import glob, json, os, sys
 mod = json.load(open(sys.argv[1]))
+# HMG-API 2.0 renamed its points (old id -> new id in the SDK's aliases.json) and maps them
+# by the new ids; the engine takes a mod's old ids through the same table
+aliases = json.load(open(sys.argv[3])) if os.path.exists(sys.argv[3]) else {}
 have = {}
 for f in glob.glob(sys.argv[2] + "/*.json"):
     if not f.endswith("/car.json"):
@@ -249,7 +252,7 @@ want = list(mod["hooks"]["points"]) + [
     "framework.hscan_service.car_speed", "framework.hscan_service.hv_health",
     "framework.bcm_service.register_listener", "framework.bcm_listener", "framework.bcm_listener_stub",
     "framework.bcm_listener_stub.as_interface", "framework.runtime.load_library", "framework.runtime.load"]
-gone = [p for p in want if p not in have or p in missing]
+gone = [p for p in want if aliases.get(p, p) not in have or aliases.get(p, p) in missing]
 print("missing: " + " ".join(gone) if gone else "all %d mapped" % len(want))
 PY
 )
