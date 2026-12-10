@@ -323,20 +323,35 @@ public final class EvModelSender {
     private static int sAuxSent = -1, sAuxSeen = -1;
     private static long sAuxSeenAt;
 
+    /**
+     * Block 6's drain, W (-1: unknown): the climate plus the battery heater, as E-GMP sends it.
+     * Below CAN database generation 2 (CanDb.older) the car doesn't send the climate's power
+     * (0x4f), so its climate is the consumption screen's: the A/C compressor (0x2a) less the
+     * battery's cooling (0x33), RoadLearn.climateW, the same power road load learning takes
+     * out of the learned scale. What that leaves in the scale (the electronics, 0x24, and the
+     * battery's cooling) isn't sent here, so Maps doesn't count it twice.
+     * The battery heater is left out on generation 0 (the Creta Electric): there the stock HEV
+     * service only asks MICOM for the consumption screen's inputs, never the block that carries
+     * the heater's power, so 0x43 keeps its value from boot (0 or 0xff). On other generations
+     * it asks for that block, so a car below 2 that sends the heater's power gets it added.
+     */
     static int auxDrainRawW() {
-        if (CanDb.older()) {
-            return screenAuxW(EvCar.hev(HEV_FLAG_COMPRESSOR_W, SHARED_MAX_AGE_MS),
-                    EvCar.hev(HEV_FLAG_OTHER_ECU_W, SHARED_MAX_AGE_MS));
-        }
-        int clim = EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS);
-        int heat = EvCar.hev(HEV_FLAG_BATT_HEATER_W, SHARED_MAX_AGE_MS);
-        // 0xffff: not sent (a car below CAN database generation 2 never sends the climate's)
-        clim = clim >= EvCar.HEV_INVALID16 ? -1 : clim;
+        int heat = CanDb.generation() == 0 ? -1 : EvCar.hev(HEV_FLAG_BATT_HEATER_W, SHARED_MAX_AGE_MS);
+        // 0xffff: not sent (a car below CAN database generation 2 never sends the climate's 0x4f)
         heat = heat >= EvCar.HEV_INVALID16 ? -1 : heat;
+        float clim;
+        if (CanDb.older()) {
+            clim = RoadLearn.climateW(true, -1, EvCar.hev(HEV_FLAG_COMPRESSOR_W, SHARED_MAX_AGE_MS),
+                    EvCar.hev(HEV_FLAG_BATT_COOL, SHARED_MAX_AGE_MS));
+            clim = Float.isNaN(clim) ? -1f : clim;
+        } else {
+            int c = EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS);
+            clim = c < 0 || c >= EvCar.HEV_INVALID16 ? -1f : c * CLIMATE_W_PER_UNIT;
+        }
         if (clim < 0 && heat < 0) {
             return -1;
         }
-        float w = (clim > 0 ? clim * CLIMATE_W_PER_UNIT : 0f) + (heat > 0 && heat < 20000 ? heat : 0);
+        float w = (clim > 0 ? clim : 0f) + (heat > 0 && heat < 20000 ? heat : 0);
         return Math.round(w);
     }
 
@@ -364,22 +379,11 @@ public final class EvModelSender {
         return sAuxSent;
     }
 
-    /** HEV PWR_E_COMPRESSOR and PWR_OTHER_ECU: the stock consumption screen's climate and electronics (CAN database generation below 2) */
-    static final int HEV_FLAG_COMPRESSOR_W = 0x2a, HEV_FLAG_OTHER_ECU_W = 0x24;
-    /** W per unit of those two (the screen shows raw / 100 kW) */
-    static final int SCREEN_W_PER_UNIT = 10;
-
     /**
-     * Climate plus electronics, W, as the car's own consumption screen adds them up below
-     * CAN database generation 2 (CanDb.older); -1 unless both were read. The compressor's
-     * share includes the battery's cooling, which also drains the battery.
+     * HEV PWR_E_COMPRESSOR and DATC_BATTERYCOMPPWRCON_W: the stock consumption screen's
+     * climate, less the battery's cooling (CAN database generation below 2; RoadLearn.climateW)
      */
-    static int screenAuxW(int compressor, int otherEcu) {
-        if (compressor < 0 || compressor >= EvCar.HEV_INVALID16 || otherEcu < 0 || otherEcu >= EvCar.HEV_INVALID16) {
-            return -1;
-        }
-        return (compressor + otherEcu) * SCREEN_W_PER_UNIT;
-    }
+    static final int HEV_FLAG_COMPRESSOR_W = 0x2a, HEV_FLAG_BATT_COOL = 0x33;
 
     static synchronized void resetAux() {
         sAuxSent = -1;

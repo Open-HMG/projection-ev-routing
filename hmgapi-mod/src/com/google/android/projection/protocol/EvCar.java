@@ -71,11 +71,15 @@ final class EvCar {
         {0x1d, "CHG_STS"},
         {0x1f, "ODOMETER"},
         {0x22, "TARGET_SOC_SLOW"},
+        {0x23, "TARGET_SOC_QUICK"},
+        {0x24, "PWR_OTHER_ECU"},
+        {0x25, "MOTER_PWR_AVN"},
         {0x26, "ADDED_DIST_DATC_OFF"},
         {0x27, "DISPLAY_DTE_OFF"},
-        {0x23, "TARGET_SOC_QUICK"},
         {0x28, "FAST_CHARGING"},
+        {0x2a, "PWR_E_COMPRESSOR"},
         {0x31, "ENERGYMAP_1000MS"},
+        {0x33, "DATC_BATTERYCOMPPWRCON_W"},
         {0x35, "BMS_EVENERGYCAPA"},
         {0x42, "DATC_CLMTPWRSUM_W"},
         {0x43, "XEV_BATHEATPWRMONCON_W"},
@@ -148,6 +152,25 @@ final class EvCar {
             }
         }
         return v;
+    }
+
+    /** The HEVFlag name egmp reads its flag number by; null if read by number (host tests) */
+    static String flagName(int flag) {
+        for (Object[] e : FLAG_NAMES) {
+            if (((Integer) e[0]).intValue() == flag) {
+                return (String) e[1];
+            }
+        }
+        return null;
+    }
+
+    /** host tests: FLAG_NAMES' numbers, in the table's order */
+    static int[] namedFlags() {
+        int[] r = new int[FLAG_NAMES.length];
+        for (int i = 0; i < r.length; i++) {
+            r[i] = ((Integer) FLAG_NAMES[i][0]).intValue();
+        }
+        return r;
     }
 
     /** This car's value for egmp's flag number: by HEVFlag name where known. */

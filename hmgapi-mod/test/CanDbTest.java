@@ -43,12 +43,13 @@ public final class CanDbTest {
         CanDb.source(new CanDb.Source() {
             @Override
             public int read() {
-                return seq[0]++ == 0 ? 0 : 2;
+                return seq[0]++ == 0 ? -1 : 0;
             }
         });
-        check("0 at first (the Creta's answer, and an int's default)", CanDb.generation() == 0 && CanDb.older());
+        check("-1 before MICOM's initial car info (the HEV service's own start value): not known, as E-GMP",
+                CanDb.generation() == CanDb.UNKNOWN && !CanDb.older() && CanDb.packWhPerUnit() == 2);
         CanDb.expireForTest();
-        check("read again after REFRESH_MS: 2 now, E-GMP from then on", CanDb.generation() == 2 && !CanDb.older());
+        check("... then 0 (the Creta's answer): the older signals at once", CanDb.generation() == 0 && CanDb.older());
         CanDb.source(new CanDb.Source() {
             @Override
             public int read() {
@@ -71,6 +72,19 @@ public final class CanDbTest {
         check("generation 2 (E-GMP): as before", !CanDb.older() && CanDb.packWhPerUnit() == 2);
         CanDb.set(0);
         check("generation 0: older too", CanDb.older());
+
+        // the HEV flags read below 2 go by this car's HEVFlag names, as every other flag does
+        check("0x24, 0x25, 0x2a and 0x33 read by name", "PWR_OTHER_ECU".equals(EvCar.flagName(0x24))
+                && "MOTER_PWR_AVN".equals(EvCar.flagName(0x25)) && "PWR_E_COMPRESSOR".equals(EvCar.flagName(0x2a))
+                && "DATC_BATTERYCOMPPWRCON_W".equals(EvCar.flagName(0x33)));
+        check("0x26 and 0x27 read by name", "ADDED_DIST_DATC_OFF".equals(EvCar.flagName(0x26))
+                && "DISPLAY_DTE_OFF".equals(EvCar.flagName(0x27)));
+        int[] named = EvCar.namedFlags();
+        boolean sorted = true;
+        for (int i = 1; i < named.length; i++) {
+            sorted &= named[i - 1] < named[i];
+        }
+        check("the flag table is in order, each flag once", sorted);
 
         // pack size: BMS_EVENERGYCAPA (0x35) in 1 Wh steps below 2
         EvCar.cacheHev(0x19, 110);
@@ -100,7 +114,10 @@ public final class CanDbTest {
         check("steps: below 2 but the energy says 2 Wh (a 64 kWh pack, 32000): 2", CanDb.packWhPerUnit(32000, 61000) == 2);
         check("steps: energy not known: by generation", CanDb.packWhPerUnit(51400, -1) == 1);
         CanDb.set(2);
-        check("steps: generation 2 but the energy says 1 Wh: 1", CanDb.packWhPerUnit(51400, 46000) == 1);
+        check("steps: generation 2 is always 2 Wh, as the car's own apps read it, even where the energy says 1",
+                CanDb.packWhPerUnit(51400, 46000) == 2);
+        check("steps: generation 2, an Ioniq 5 whose usable energy is under 75 % (38700, about 55 kWh): 2",
+                CanDb.packWhPerUnit(38700, 55000) == 2);
         check("steps: generation 2, energy not known: 2", CanDb.packWhPerUnit(38700, -1) == 2);
         // through the EV check: ENERGYMAP (0x31, 2 Wh) and SOC (0x19, 0.5 %) cached
         CanDb.set(CanDb.UNKNOWN);
@@ -115,6 +132,22 @@ public final class CanDbTest {
         EvCar.cacheHev(0x19, 18);       // 9 %: under 10 % too coarse, by generation
         String low = EvCar.notAnEvWeFit();
         check("... at 9 % SOC by generation: 32 kWh (" + low + ")", "pack 32.0 kWh nominal, the model is for 50-90 kWh".equals(low));
+        // a worn E-GMP pack, or a low ENERGYMAP reading: still 77.4 kWh on generation 2
+        CanDb.set(2);
+        EvCar.cacheHev(0x19, 152);      // 76 %
+        EvCar.cacheHev(0x31, 20900);    // 41.8 kWh at 76 %: about 55 kWh at 100 %
+        EvCar.cacheHev(0x35, 38700);
+        check("generation 2, an Ioniq 5 implying 55 kWh: 77.4 kWh, fits", EvCar.notAnEvWeFit() == null);
+        // an E-GMP car read before MICOM's initial car info (-1), at 9 % SOC: as E-GMP, not halved
+        CanDb.source(new CanDb.Source() {
+            @Override
+            public int read() {
+                return -1;
+            }
+        });
+        EvCar.cacheHev(0x19, 18);       // 9 %: the energy can't say
+        check("an Ioniq 5 before MICOM's info (-1), at 9 % SOC: 77.4 kWh, fits", EvCar.notAnEvWeFit() == null);
+        CanDb.source(null);
         EvCar.cacheHev(0x19, 110);
         EvCar.cacheHev(0x31, 0);
         CanDb.set(CanDb.UNKNOWN);
@@ -164,21 +197,39 @@ public final class CanDbTest {
         check("generation 2, neither sent: unknown", EvModelSender.auxDrainRawW() == -1);
         EvCar.cacheHev(0x43, 0);
         check("generation 2, climate not sent counts as none", EvModelSender.auxDrainRawW() == 0);
-        check("screen power: LO, fan 9 is 0.96 + 0.52 kW, as the screen showed", EvModelSender.screenAuxW(96, 52) == 1480);
-        check("screen power: climate off is the electronics alone", EvModelSender.screenAuxW(0, 23) == 230);
-        check("screen power: unknown unless both are read", EvModelSender.screenAuxW(-1, 23) == -1
-                && EvModelSender.screenAuxW(96, 0xffff) == -1 && EvModelSender.screenAuxW(0xffff, 23) == -1);
         EvCar.cacheHev(0x2a, 45);
         EvCar.cacheHev(0x24, 32);
-        check("generation 2: 0x2a + 0x24 not used", EvModelSender.auxDrainRawW() == 0);
+        EvCar.cacheHev(0x33, 0);
+        check("generation 2: 0x2a not used", EvModelSender.auxDrainRawW() == 0);
+        CanDb.set(0);
+        EvCar.cacheHev(0x43, 0xff);
+        check("below 2: the compressor (0x2a), not 0x4f, and not the electronics (0x24)", EvModelSender.auxDrainRawW() == 450);
+        EvCar.cacheHev(0x2a, 0);
+        EvCar.cacheHev(0x24, 23);
+        check("below 2, climate off: 0, not the electronics' 230 W (already in the road scale)", EvModelSender.auxDrainRawW() == 0);
+        EvCar.cacheHev(0x2a, 96);
+        check("below 2, LO, fan 9: the screen's Climate 0.96 kW", EvModelSender.auxDrainRawW() == 960);
+        EvCar.cacheHev(0x33, 5);
+        check("below 2: the battery's cooling taken off, as road load learning does (96 - 4 x 5 units)",
+                EvModelSender.auxDrainRawW() == 760);
+        EvCar.cacheHev(0x33, 0);
+        check("generation 0: 0x43's value from boot (0xff) isn't a heater drawing 255 W", EvModelSender.auxDrainRawW() == 960);
+        EvCar.cacheHev(0x2a, 0xffff);
+        check("generation 0, compressor not sent: unknown (the heater isn't read)", EvModelSender.auxDrainRawW() == -1);
         CanDb.set(1);
-        check("below 2: from 0x2a + 0x24, not 0x4f", EvModelSender.auxDrainRawW() == 770);
+        EvCar.cacheHev(0x2a, 96);
+        EvCar.cacheHev(0x43, 1200);
+        check("generation 1: the battery heater added, as on E-GMP", EvModelSender.auxDrainRawW() == 2160);
+        EvCar.cacheHev(0x2a, 0xffff);
+        check("generation 1, compressor not sent: the heater alone", EvModelSender.auxDrainRawW() == 1200);
+        EvCar.cacheHev(0x43, 0xffff);
+        check("generation 1, neither sent: unknown", EvModelSender.auxDrainRawW() == -1);
         EvModelSender.resetAux();
-        check("the first reading at once", EvModelSender.auxStep(230, 0) == 200);
-        check("A/C at 23 C auto (770 W) waits for the hold", EvModelSender.auxStep(770, 5000) == 200
-                && EvModelSender.auxStep(770, 5000 + EvModelSender.AUX_HOLD_MS) == 800);
-        check("LO, fan 9 (1480 W) after the hold", EvModelSender.auxStep(1480, 70000) == 800
-                && EvModelSender.auxStep(1480, 70000 + EvModelSender.AUX_HOLD_MS) == 1500);
+        check("the first reading at once", EvModelSender.auxStep(0, 0) == 0);
+        check("A/C at 23 C auto (450 W) waits for the hold", EvModelSender.auxStep(450, 5000) == 0
+                && EvModelSender.auxStep(450, 5000 + EvModelSender.AUX_HOLD_MS) == 500);
+        check("LO, fan 9 (960 W) after the hold", EvModelSender.auxStep(960, 70000) == 500
+                && EvModelSender.auxStep(960, 70000 + EvModelSender.AUX_HOLD_MS) == 1000);
         EvModelSender.resetAux();
         CanDb.set(CanDb.UNKNOWN);
 
