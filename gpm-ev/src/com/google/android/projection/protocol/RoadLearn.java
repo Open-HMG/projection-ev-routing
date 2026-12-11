@@ -14,8 +14,9 @@ import android.util.Log;
  *
  * Wheel power is the model's: (A + cold penalty) x v + C x v^3 at the logged
  * speed, scaled to the odometer distance. The car's display speed reads a few
- * percent high, and v^3 would carry that into the scale. Climate is the
- * measured HEV 0x4f power. So the sample is how far this car's real road load
+ * percent high, and v^3 would carry that into the scale. Climate is measured
+ * (climateW): HEV 0x4f on E-GMP, and below CAN database generation 2, where the
+ * car doesn't send 0x4f, its own consumption screen's climate. So the sample is how far this car's real road load
  * is from the model's, at the model's own losses. One number is robust where
  * A and C apart are not: highway data can't separate them
  * (docs/ENERGY-MODEL.md).
@@ -45,6 +46,14 @@ final class RoadLearn {
     static final float SAMPLE_MIN = 0.4f;   // a sample outside this is a bad stretch
     static final float SAMPLE_MAX = 2.0f;
     static final float HVAC_W_PER_UNIT = 20f;
+    /** PWR_E_COMPRESSOR (0x2a): W per unit (the stock consumption screen shows raw / 100 kW) */
+    static final float COMPRESSOR_W_PER_UNIT = 10f;
+    /** the stock screen takes 4 compressor units off per DATC_BATTERYCOMPPWRCON_W (0x33) unit: the battery's cooling */
+    static final int BATT_COOL_UNITS = 4;
+    /** 0x33 is 8 bits: 0xff is not sent */
+    static final int INVALID8 = 0xff;
+    /** an unsent 16-bit HEV value */
+    static final int INVALID16 = 0xffff;
     static final String FILE = "road_scale";
 
     private static final Object LOCK = new Object();
@@ -120,19 +129,40 @@ final class RoadLearn {
     }
 
     /**
+     * The climate power of one log row, W; NaN if unknown (then none is taken off).
+     * E-GMP: DATC_CLMTPWRCNSMPTN_W (0x4f), 20 W steps; 0xffff is not sent.
+     * screen (CanDb.older(): below CAN database generation 2, the Creta Electric's): 0x4f isn't sent, so the car's own
+     * consumption screen's "Climate": PWR_E_COMPRESSOR (0x2a, 10 W steps) less the
+     * battery's cooling (4 units per DATC_BATTERYCOMPPWRCON_W, 0x33), as the stock EV
+     * app counts it. 0x33 read 0 in all 12,500 rows of the Creta's logs; unknown, nothing
+     * is taken off. Electronics (PWR_OTHER_ECU, 0x24) stays out: it is about 230 W with
+     * the climate off too, and E-GMP's 0x4f doesn't count it either.
+     */
+    static float climateW(boolean screen, int hvacRaw, int compressorRaw, int battCoolRaw) {
+        if (!screen) {
+            return hvacRaw >= 0 && hvacRaw < INVALID16 ? hvacRaw * HVAC_W_PER_UNIT : Float.NaN;
+        }
+        if (compressorRaw < 0 || compressorRaw >= INVALID16) {
+            return Float.NaN;
+        }
+        int cool = battCoolRaw >= 0 && battCoolRaw < INVALID8 ? battCoolRaw * BATT_COOL_UNITS : 0;
+        return Math.max(0, compressorRaw - cool) * COMPRESSOR_W_PER_UNIT;
+    }
+
+    /**
      * One log row. Any value may be unknown: energyWh < 0, odoKm or speedKph
-     * NaN, outC NaN (no cold penalty), hvacRaw < 0 (no climate).
+     * NaN, outC NaN (no cold penalty), climateW NaN (no climate; see climateW()).
      * baseA / baseC: this model's road load before scaling.
      */
     static void row(long tS, int energyWh, float odoKm, float speedKph, float outC,
-            int hvacRaw, boolean charging, float baseA, float baseC) {
+            float climateW, boolean charging, float baseA, float baseC) {
         try {
             synchronized (LOCK) {
                 if (!sEnabled) {
                     return;
                 }
                 load();
-                step(tS, energyWh, odoKm, speedKph, outC, hvacRaw, charging, baseA, baseC);
+                step(tS, energyWh, odoKm, speedKph, outC, climateW, charging, baseA, baseC);
             }
         } catch (Throwable t) {
             synchronized (LOCK) {
@@ -144,7 +174,7 @@ final class RoadLearn {
 
     /** Caller holds LOCK. */
     private static void step(long tS, int energyWh, float odoKm, float speedKph, float outC,
-            int hvacRaw, boolean charging, float baseA, float baseC) {
+            float climateW, boolean charging, float baseA, float baseC) {
         if (charging || energyWh <= 0 || Float.isNaN(odoKm) || Float.isNaN(speedKph)) {
             sCur = null;
             return;
@@ -165,7 +195,7 @@ final class RoadLearn {
         c.sumAv += a * v * dt;
         c.sumCv3 += baseC * v * v * v * dt;
         c.spin += (EvModelTemplate.DL_SPIN_W + EvModelTemplate.DL_SPIN_W_PER_MPS * v) * dt;
-        c.hvac += (hvacRaw > 0 ? hvacRaw * HVAC_W_PER_UNIT : 0f) * dt;
+        c.hvac += (climateW > 0 ? climateW : 0f) * dt;
         double d = (odoKm - c.odo0) * 1000.0;
         if (d < STRETCH_KM * 1000.0) {
             return;

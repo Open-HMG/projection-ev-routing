@@ -86,6 +86,15 @@ public final class EvDriveLog {
         0x52,  // UNIFICATION_CHARGING_CURRENT
         0x53,  // OBC_ACPWRDIS
     };
+    // v2 HEV flags, raw: the inputs of the stock EV app's consumption screen
+    // (driving / climate / electronics / battery care) on cars whose CAN database is
+    // older than generation 2. Order = columns pwr_motor_raw ... batt_comp_pwr_raw.
+    private static final int[] USE_FLAGS = {
+        0x25,  // MOTER_PWR_AVN             driving
+        0x2a,  // PWR_E_COMPRESSOR          climate: the electric A/C compressor
+        0x24,  // PWR_OTHER_ECU             electronics
+        0x33,  // DATC_BATTERYCOMPPWRCON_W  the compressor's battery-cooling share
+    };
     private static final int HEV_SOC = 0x19;
     private static final int HEV_ODOMETER = 0x1f;     // raw, 0.1 km
     private static final int HEV_VCMS_PWR = 0x6c;     // VCMS_PWRDIS
@@ -111,6 +120,8 @@ public final class EvDriveLog {
         "clim_set_raw", "clim_set_c", "clim_unit_raw", "clim_blower_raw",
         "clim_mode_raw", "clim_ac_raw", "clim_auto_raw", "clim_op_raw",
         "nav_charger_dep_wh", "nav_charger_chg_s",
+        "pwr_motor_raw", "pwr_compressor_raw", "pwr_other_ecu_raw", "batt_comp_pwr_raw",
+        "can_db_gen",
     };
 
     /** rows go to files in GPM's own folder (EvLogger) */
@@ -346,6 +357,8 @@ public final class EvDriveLog {
     private static final int COL_SPEED_AVG = column("speed_avg_kph");
     private static final int COL_OUT_C = column("out_temp_c");
     private static final int COL_HVAC = column("hvac_raw");
+    private static final int COL_COMPRESSOR = column("pwr_compressor_raw");
+    private static final int COL_BATT_COOL = column("batt_comp_pwr_raw");
     private static final int COL_CHG_STS = column("chg_sts_raw");
     private static final int COL_FAST = column("fast_charging_raw");
     private static final int COL_CAP = column("capacity_wh");
@@ -366,7 +379,8 @@ public final class EvDriveLog {
         boolean charging = num(v[COL_CHG_STS], 0) >= 1 || num(v[COL_FAST], 0) >= 1;
         RoadLearn.row(now / 1000, (int) num(v[COL_ENERGY], -1), num(v[COL_ODO], Float.NaN),
                 num(v[COL_SPEED_AVG], Float.NaN), num(v[COL_OUT_C], Float.NaN),
-                (int) num(v[COL_HVAC], -1), charging,
+                RoadLearn.climateW(CanDb.older(), (int) num(v[COL_HVAC], -1),
+                        (int) num(v[COL_COMPRESSOR], -1), (int) num(v[COL_BATT_COOL], -1)), charging,
                 EvModelSender.baseRoadA(), EvModelSender.baseRoadC());
         ChargeLearn.row(now / 1000, (int) num(v[COL_ENERGY], -1), (int) num(v[COL_CAP], -1),
                 num(v[COL_FAST], 0) >= 1, num(v[COL_NAV_KW], Float.NaN), num(v[COL_PACK_MIN], Float.NaN));
@@ -472,6 +486,12 @@ public final class EvDriveLog {
         int chg = Precond.chargerChargeSeconds();
         v[i++] = nav && dep >= 0 ? Integer.valueOf(dep) : null;
         v[i++] = nav && chg >= 0 ? Integer.valueOf(chg) : null;
+        for (int f : USE_FLAGS) {
+            int r = EvCar.hev(f, READ_MAX_AGE_MS);
+            v[i++] = r >= 0 ? Integer.valueOf(r) : null;
+        }
+        int gen = CanDb.generation();
+        v[i++] = gen >= 0 ? Integer.valueOf(gen) : null;
         if (i != v.length) {
             throw new IllegalStateException("log row has " + i + " values for "
                     + v.length + " columns");

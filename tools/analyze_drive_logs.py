@@ -12,8 +12,9 @@ drive takes --km N (stretch length, default 10), --vmin KPH (stretches slower
 than this are left out of the fit, default 40) and --a/--c to try another road
 load. The model side uses tools/build_ioniq5_model.py's constants (road load,
 drivetrain and battery loss, aux table, charge curve), so a change there shows
-up here. Climate power is the logged hvac_raw (~20 W/unit) for the fit, the
-aux table for the model.
+up here. Climate power is measured for the fit (climate_w(): hvac_raw, ~20 W/unit;
+below CAN database generation 2, the consumption screen's climate), the aux table
+for the model.
 
 Logs from the HMG-API build up to 0.8.2 have no speed (its hscan reads failed),
 so speed falls back to the odometer over a ~60 s window (speed()).
@@ -29,6 +30,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_ioniq5_model as M  # noqa: E402
 
 HVAC_W_PER_UNIT = 20.0
+COMPRESSOR_W_PER_UNIT = 10.0
+BATT_COOL_UNITS = 4
+EGMP_GENERATION = 2
 
 
 # ---- loading ------------------------------------------------------------------
@@ -55,8 +59,38 @@ def load(path):
                 out[k] = None
         if out.get("t_s") is not None:
             rows.append(out)
+    screen = screen_log(rows)
+    for r in rows:
+        r["climate_w"] = climate_w(r, screen)
     odometer_speed(rows)
     return hdr, rows
+
+
+def screen_log(rows):
+    """Whether a log's car reads the consumption screen's climate (CanDb.older(): below
+    CAN database generation 2, no hvac_raw): its can_db_gen column, or in a log from
+    before that column, a compressor column with hvac_raw never sent."""
+    for r in rows:
+        g = r.get("can_db_gen")
+        if g is not None and g >= 0:
+            return g < EGMP_GENERATION
+    if not any("pwr_compressor_raw" in r for r in rows):
+        return False
+    return bool(rows) and not any(r.get("hvac_raw") is not None and 0 <= r["hvac_raw"] < 0xffff for r in rows)
+
+
+def climate_w(r, screen):
+    """A row's climate power, W, or None (RoadLearn.climateW): hvac_raw x 20 W, or
+    on a screen car PWR_E_COMPRESSOR x 10 W less 4 units per battery-cooling unit.
+    65535 (255 for batt_comp_pwr_raw) is not sent."""
+    if not screen:
+        h = r.get("hvac_raw")
+        return h * HVAC_W_PER_UNIT if h is not None and 0 <= h < 0xffff else None
+    c, b = r.get("pwr_compressor_raw"), r.get("batt_comp_pwr_raw")
+    if c is None or not 0 <= c < 0xffff:
+        return None
+    cool = b * BATT_COOL_UNITS if b is not None and 0 <= b < 0xff else 0
+    return max(0.0, c - cool) * COMPRESSOR_W_PER_UNIT
 
 
 def odometer_speed(rows, half=6):
@@ -185,7 +219,7 @@ def stretch_stats(w, a, c):
             temps.append(tc)
         v3 += v ** 3 * dt
         vs += v * dt
-        hv += (g(r, "hvac_raw") or 0) * HVAC_W_PER_UNIT * dt / 3600
+        hv += (g(r, "climate_w") or 0) * dt / 3600
         model += model_power(v, tc, a, c) * dt / 3600
     if vs > 0:  # speeds are the display speed: scale to the odometer
         v3 *= (d / vs) ** 3

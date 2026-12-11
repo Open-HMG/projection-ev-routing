@@ -30,7 +30,8 @@
   "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model", "hmgapi.egmp-carplay-ev-routing", "carplay.ev-routing"],
   "system": {
     "model": ["NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV",
-              "OSEV", "SG2EV", "SG225EV", "DE20EV", "DE22EV", "DEEVPBV", "SK3EV", "SK3EV21", "SK3EV22", "AEPEEV"]
+              "OSEV", "SG2EV", "SG225EV", "DE20EV", "DE22EV", "DEEVPBV", "SK3EV", "SK3EV21", "SK3EV22", "AEPEEV",
+              "SU2IEV"]
   },
   "parts": [
     {"id": "carplay", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV", "CVEV", "CEEV"]}},

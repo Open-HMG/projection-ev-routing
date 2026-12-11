@@ -15,7 +15,7 @@ while it runs and patches its library in memory.
 
 | Part | What it is |
 |---|---|
-| `mod.json` | id `egmp-aa-ev`; every EV model HMG-API can map, any region and firmware: the E-GMP cars it's made for, Ioniq 5 (NEEV, NEEV23, NEEV23SE), EV6 (CVEV), Ioniq 6 (CEEV), and the other EVs, which start from E-GMP values (Kona Electric, Niro EV, Soul EV, Ioniq Electric; `HmgApiEntry.egmp` tells them apart, and `RoadLearn` learns them faster). Hooks run where HMG-API has a map, the energy model where a recipe matches the library and the EV check passes; hook points, library recipes, Android Auto fuel/connector types, the `conditioning` command, the USB folder, two services |
+| `mod.json` | id `egmp-aa-ev`; every EV model HMG-API can map, any region and firmware: the E-GMP cars it's made for, Ioniq 5 (NEEV, NEEV23, NEEV23SE), EV6 (CVEV), Ioniq 6 (CEEV), and the other EVs, which start from E-GMP values (Kona Electric, Niro EV, Soul EV, Ioniq Electric, Creta Electric India; `HmgApiEntry.egmp` tells them apart, and `RoadLearn` learns them faster; which signals a car sends is by its CAN database generation, `CanDb`, from HMG-API's `framework.HevService.canDbGeneration` where its map has it). Hooks run where HMG-API has a map, the energy model where a recipe matches the library and the EV check passes; hook points, library recipes, Android Auto fuel/connector types, the `conditioning` command, the USB folder, two services |
 | `hooks.jar` (`src/`) | in GPM: `HmgApiEntry` (the hooks), `EvModelSender`, `Precond`, `EvCar` over `HmgCar` (the car's services by name through HMG-API's hook map), `NativeCheck`, `Relay`; plus NavProto, PrecondCore, EvRowAgg, EvLogger, EvModelTemplate and EvDriveLog shared with the NEMESIS build (`gpm-ev/src`) |
 | `recipes/*.recipe` | egmp's three Android Auto library patches as HMG-API memory recipes, one per library build (`tools/mkrecipe.py`; `48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), each clear of the matching Wireless mod turn-by-turn recipe. Both take sensor types up to 26 (the battery % curve and arrival targets); `48ee793a` also widens `EvConnectorType_IsValid` to 0–14, so the `ev_connector_nacs` setting can add NACS (14) to the connectors. The `dbfe7bd2` window for type 26 was checked against the US build's identical bytes, not the Ioniq 6 file. `NativeCheck` reads them itself, so another build is one more recipe here and in `mod.json`. `recipes/ev-sensor.sites`: the same patches as one relocatable recipe (`native_sites`, HMG-API after 1.1.0-rc.2), for any other build with the same code there (every Gen5W build of the library in the firmware packages read); `NativeCheck` reads back what HMG-API resolved for this library (`/data/hmgapi/public/sites/<mod>/`), and `test/sites-test.sh` resolves it with HMG-API's `SiteFind` on a stock library |
 | `route/` | Maps' route data: the turn-by-turn library recipes of projection-tbt (and the Wireless mod 2.x), fixed and relocatable (`aa-tbt*.sites`), copied unchanged and credited in `route/README.md`. `variants.py` merges each with the energy model's recipe for the same build (`ev-sensor-route-*`), since HMG-API applies one recipe per library for a mod, and adds each alone (`route-*`) for builds without an energy model recipe that fits |
@@ -94,7 +94,9 @@ US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206) n
 after it says which (for `recipes/ev-sensor.sites`: not resolved yet, or which site
 HMG-API didn't find). "energy model and live battery data off on this car: ..." is the EV
 check, with the reason. "not an E-GMP car (...)" means another EV, starting from E-GMP
-values and learning.
+values and learning; it names the car's CAN database generation ("not known (read as
+E-GMP)" while HMG-API's map for the car doesn't have the point, or the HEV service hasn't
+answered yet; "older signals" below 2).
 
 ## Releasing
 

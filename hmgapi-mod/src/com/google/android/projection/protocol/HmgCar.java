@@ -95,6 +95,27 @@ final class HmgCar {
         return s;
     }
 
+    /** HMG-API's hook point for HEV getCanDBGenerationInfo (HMG-API #525); not in older maps */
+    static final String CAN_DB_POINT = "framework.HevService.canDbGeneration";
+
+    /**
+     * The car's CAN database generation (CanDb), -1 if this HMG-API's map for the car
+     * doesn't have the point (CanDb then reads the car as E-GMP) or the HEV service doesn't
+     * answer yet. Not in mod.json's hooks.points: a point listed there that a car's map
+     * lacks would keep every hook of the mod off.
+     */
+    static int canDbGeneration() throws Exception {
+        if (!Points.has(CAN_DB_POINT)) {
+            return -1;
+        }
+        try {
+            return (int) num(Points.call(null, CAN_DB_POINT, hev()));
+        } catch (Exception e) {
+            reset("hev");
+            throw e;
+        }
+    }
+
     static Object hscan() throws Exception {
         Object s = sHscan;
         if (s == null) {

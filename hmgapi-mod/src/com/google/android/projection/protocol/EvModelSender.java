@@ -224,7 +224,10 @@ public final class EvModelSender {
                 : Integer.MIN_VALUE) * sScale;
         writeFloatLe(msg, EvModelTemplate.ROAD_A_OFFSET, roadA);
         writeFloatLe(msg, EvModelTemplate.ROAD_C_OFFSET, sBaseC * sScale);
-        int hvac = hvacStep(EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS), EvCar.now());
+        int hvac = CanDb.older()
+                ? hvacHold(hvacFromClimate(EvCar.climate(EvCar.DATC_OP_STATE), EvCar.climate(EvCar.DATC_AC),
+                        EvCar.climate(EvCar.DATC_BLOWER_LEVEL)), EvCar.now())
+                : hvacStep(EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS), EvCar.now());
         msg[EvModelTemplate.HVAC_OFFSET] = (byte) hvac;
         int packC = EvCar.packMinC();
         if (packC != Integer.MIN_VALUE) {
@@ -320,13 +323,35 @@ public final class EvModelSender {
     private static int sAuxSent = -1, sAuxSeen = -1;
     private static long sAuxSeenAt;
 
+    /**
+     * Block 6's drain, W (-1: unknown): the climate plus the battery heater, as E-GMP sends it.
+     * Below CAN database generation 2 (CanDb.older) the car doesn't send the climate's power
+     * (0x4f), so its climate is the consumption screen's: the A/C compressor (0x2a) less the
+     * battery's cooling (0x33), RoadLearn.climateW, the same power road load learning takes
+     * out of the learned scale. What that leaves in the scale (the electronics, 0x24, and the
+     * battery's cooling) isn't sent here, so Maps doesn't count it twice.
+     * The battery heater is left out on generation 0 (the Creta Electric): there the stock HEV
+     * service only asks MICOM for the consumption screen's inputs, never the block that carries
+     * the heater's power, so 0x43 keeps its value from boot (0 or 0xff). On other generations
+     * it asks for that block, so a car below 2 that sends the heater's power gets it added.
+     */
     static int auxDrainRawW() {
-        int clim = EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS);
-        int heat = EvCar.hev(HEV_FLAG_BATT_HEATER_W, SHARED_MAX_AGE_MS);
+        int heat = CanDb.generation() == 0 ? -1 : EvCar.hev(HEV_FLAG_BATT_HEATER_W, SHARED_MAX_AGE_MS);
+        // 0xffff: not sent (a car below CAN database generation 2 never sends the climate's 0x4f)
+        heat = heat >= EvCar.HEV_INVALID16 ? -1 : heat;
+        float clim;
+        if (CanDb.older()) {
+            clim = RoadLearn.climateW(true, -1, EvCar.hev(HEV_FLAG_COMPRESSOR_W, SHARED_MAX_AGE_MS),
+                    EvCar.hev(HEV_FLAG_BATT_COOL, SHARED_MAX_AGE_MS));
+            clim = Float.isNaN(clim) ? -1f : clim;
+        } else {
+            int c = EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS);
+            clim = c < 0 || c >= EvCar.HEV_INVALID16 ? -1f : c * CLIMATE_W_PER_UNIT;
+        }
         if (clim < 0 && heat < 0) {
             return -1;
         }
-        float w = (clim > 0 ? clim * CLIMATE_W_PER_UNIT : 0f) + (heat > 0 && heat < 20000 ? heat : 0);
+        float w = (clim > 0 ? clim : 0f) + (heat > 0 && heat < 20000 ? heat : 0);
         return Math.round(w);
     }
 
@@ -353,6 +378,12 @@ public final class EvModelSender {
         }
         return sAuxSent;
     }
+
+    /**
+     * HEV PWR_E_COMPRESSOR and DATC_BATTERYCOMPPWRCON_W: the stock consumption screen's
+     * climate, less the battery's cooling (CAN database generation below 2; RoadLearn.climateW)
+     */
+    static final int HEV_FLAG_COMPRESSOR_W = 0x2a, HEV_FLAG_BATT_COOL = 0x33;
 
     static synchronized void resetAux() {
         sAuxSent = -1;
@@ -440,7 +471,34 @@ public final class EvModelSender {
      * HVAC_HOLD_MS of hysteresis. The first known state is sent at once.
      */
     static synchronized int hvacStep(int raw, long now) {
-        int s = raw < 0 ? HVAC_UNKNOWN : raw * CLIMATE_W_PER_UNIT >= HVAC_ON_W ? HVAC_ON : HVAC_OFF;
+        return hvacHold(raw < 0 || raw >= EvCar.HEV_INVALID16 ? HVAC_UNKNOWN : raw * CLIMATE_W_PER_UNIT >= HVAC_ON_W ? HVAC_ON : HVAC_OFF, now);
+    }
+
+    /** DATC OpSts while the climate runs, and once it doesn't */
+    static final int CLIMATE_RUNNING = 1, CLIMATE_STOPPED = 2;
+
+    /**
+     * hvac_status from the climate control's state, below CAN database generation 2, where
+     * the car sends no climate power (CanDb.older): running with the A/C on is on; stopped
+     * (also while the fan dries the evaporator after switch-off, no compressor), or running
+     * with the A/C and the fan off, is off. Running with the A/C off and the fan on (the fan
+     * alone, or the heater) is unknown, as is anything not read.
+     */
+    static int hvacFromClimate(float op, float ac, float blower) {
+        if (op == CLIMATE_STOPPED) {
+            return HVAC_OFF;
+        }
+        if (op != CLIMATE_RUNNING || Float.isNaN(ac)) {
+            return HVAC_UNKNOWN;
+        }
+        if (ac >= 1) {
+            return HVAC_ON;
+        }
+        return blower == 0 ? HVAC_OFF : HVAC_UNKNOWN;
+    }
+
+    /** The hvac_status to send for state s, with HVAC_HOLD_MS of hysteresis; the first known state is sent at once. */
+    static synchronized int hvacHold(int s, long now) {
         if (s == HVAC_UNKNOWN || s == sHvacSent) {
             sHvacSeen = -1;
             return sHvacSent;

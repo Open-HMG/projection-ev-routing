@@ -72,8 +72,14 @@ final class EvCar {
         {0x1f, "ODOMETER"},
         {0x22, "TARGET_SOC_SLOW"},
         {0x23, "TARGET_SOC_QUICK"},
+        {0x24, "PWR_OTHER_ECU"},
+        {0x25, "MOTER_PWR_AVN"},
+        {0x26, "ADDED_DIST_DATC_OFF"},
+        {0x27, "DISPLAY_DTE_OFF"},
         {0x28, "FAST_CHARGING"},
+        {0x2a, "PWR_E_COMPRESSOR"},
         {0x31, "ENERGYMAP_1000MS"},
+        {0x33, "DATC_BATTERYCOMPPWRCON_W"},
         {0x35, "BMS_EVENERGYCAPA"},
         {0x42, "DATC_CLMTPWRSUM_W"},
         {0x43, "XEV_BATHEATPWRMONCON_W"},
@@ -146,6 +152,25 @@ final class EvCar {
             }
         }
         return v;
+    }
+
+    /** The HEVFlag name egmp reads its flag number by; null if read by number (host tests) */
+    static String flagName(int flag) {
+        for (Object[] e : FLAG_NAMES) {
+            if (((Integer) e[0]).intValue() == flag) {
+                return (String) e[1];
+            }
+        }
+        return null;
+    }
+
+    /** host tests: FLAG_NAMES' numbers, in the table's order */
+    static int[] namedFlags() {
+        int[] r = new int[FLAG_NAMES.length];
+        for (int i = 0; i < r.length; i++) {
+            r[i] = ((Integer) FLAG_NAMES[i][0]).intValue();
+        }
+        return r;
     }
 
     /** This car's value for egmp's flag number: by HEVFlag name where known. */
@@ -310,6 +335,32 @@ final class EvCar {
         return navFresh() && b >= 0 ? b + sDteAdd : -1;
     }
 
+    /** HEV ADDED_DIST_DATC_OFF (bits 8-23: the range, km) and DISPLAY_DTE_OFF (1: the cluster hides it) */
+    static final int HEV_ADDED_DIST = 0x26, HEV_DTE_OFF = 0x27;
+
+    /**
+     * The range the cluster shows (km), -1 if unknown: the navigation battery packet's DTE,
+     * or, where that has none below CAN database generation 2 (the Creta Electric sends
+     * neither it nor HEV ELECTRIC_DTE / TOTAL_DTE), HEV ADDED_DIST_DATC_OFF, as the car's own
+     * EV app reads it.
+     */
+    static int rangeKm(long maxAgeMs) {
+        int km = dteRaw();
+        if (km >= 0 || !CanDb.older()) {
+            return km;
+        }
+        return hevRangeKm(hev(HEV_ADDED_DIST, maxAgeMs), hev(HEV_DTE_OFF, maxAgeMs));
+    }
+
+    /** ADDED_DIST_DATC_OFF's km: bits 8-23; unknown when not read, 0, over 1000 or hidden (DISPLAY_DTE_OFF 1) */
+    static int hevRangeKm(int added, int dteOff) {
+        if (added <= 0 || dteOff == 1) {
+            return -1;
+        }
+        int km = (added >> 8) & 0xffff;
+        return km > 0 && km <= 1000 ? km : -1;
+    }
+
     static String navSummary() {
         return "pack=" + (navFresh() ? String.valueOf(sPackTempC) : "?")
                 + "C, out raw " + sOutTempRaw + ", dte=" + sDteBase + "+" + sDteAdd + "km";
@@ -336,13 +387,13 @@ final class EvCar {
     // ---- is this an EV the model fits? -------------------------------------------
 
     /**
-     * Pack sizes the energy model is built for (2 Wh steps): E-GMP's 58 to 84 kWh
-     * packs (Ioniq 5, Ioniq 6, EV6, GV60), with room either side. Outside it (an EV9's
-     * 99.8 kWh, a small pack on another platform) the Ioniq 5 model would promise
-     * range the car doesn't have, so the model stays off.
+     * Pack sizes the energy model is built for: E-GMP's 58 to 84 kWh packs (Ioniq 5,
+     * Ioniq 6, EV6, GV60), with room either side. Outside it (an EV9's 99.8 kWh, a small
+     * pack on another platform) the Ioniq 5 model would promise range the car doesn't
+     * have, so the model stays off.
      */
-    static final int PACK_MIN_RAW = 25000;   // 50 kWh
-    static final int PACK_MAX_RAW = 45000;   // 90 kWh
+    static final int PACK_MIN_WH = 50000;
+    static final int PACK_MAX_WH = 90000;
 
     /**
      * Why the energy model shouldn't run on this car, or null if it can. Before sensor 23
@@ -351,8 +402,10 @@ final class EvCar {
      * an EV with a pack the model fits:
      *  - a display SOC (HEV DISPLAY_SOC, 0.5 % steps) above 0: a car without a traction
      *    battery has none, and a gas car must never look electric to Maps;
-     *  - the pack's nominal size (HEV BMS_EVENERGYCAPA) within PACK_MIN_RAW..PACK_MAX_RAW,
-     *    or, where the car doesn't give one, the size its remaining energy and SOC imply.
+     *  - the pack's nominal size (HEV BMS_EVENERGYCAPA, 1 or 2 Wh steps: the one that agrees
+     *    with the size its remaining energy and SOC imply, else 1 below CAN database
+     *    generation 2; CanDb.packWhPerUnit) within PACK_MIN_WH..PACK_MAX_WH, or, where the
+     *    car doesn't give one, the size its remaining energy and SOC imply.
      * Reads go through hev() (cached, a failure is never cached), so the next session tries again.
      */
     static String notAnEvWeFit() {
@@ -360,16 +413,18 @@ final class EvCar {
         if (soc <= 0 || soc > 200) {
             return soc < 0 ? "no battery state of charge (HEV service unreachable)" : "no battery state of charge (" + soc + ")";
         }
+        int energy = energyRaw(2000, HEV_INVALID16 - 1);
+        // the size the remaining energy and SOC imply; not known at a low SOC (reads too coarse)
+        int implied = energy <= 0 || soc < 20 ? -1 : (int) ((long) energy * 2 * 200 / soc);   // ENERGYMAP: 2 Wh steps
         int nominal = hev(0x35, 60000);
         if (nominal > 0 && nominal < HEV_INVALID16) {
-            return packFits(nominal) ? null : "pack " + kwh(nominal) + " kWh nominal, the model is for 50-90 kWh";
+            int wh = nominal * CanDb.packWhPerUnit(nominal, implied);
+            return packFitsWh(wh) ? null : "pack " + kwh(wh) + " kWh nominal, the model is for 50-90 kWh";
         }
-        int energy = energyRaw(2000, HEV_INVALID16 - 1);
-        if (energy <= 0 || soc < 20) {
-            return null;   // no size to check (low SOC reads too coarse): the learned capacity is capped anyway
+        if (implied < 0) {
+            return null;   // no size to check: the learned capacity is capped anyway
         }
-        int implied = (int) ((long) energy * 200 / soc);
-        return packFits(implied) ? null : "pack about " + kwh(implied) + " kWh (energy / SOC), the model is for 50-90 kWh";
+        return packFitsWh(implied) ? null : "pack about " + kwh(implied) + " kWh (energy / SOC), the model is for 50-90 kWh";
     }
 
     /** host tests: put a reading in the HEV cache as if just read */
@@ -380,12 +435,17 @@ final class EvCar {
         }
     }
 
+    /** a BMS_EVENERGYCAPA reading (the car's units) the model fits */
     static boolean packFits(int raw) {
-        return raw >= PACK_MIN_RAW && raw <= PACK_MAX_RAW;
+        return packFitsWh(raw * CanDb.packWhPerUnit());
     }
 
-    private static String kwh(int raw) {
-        return String.valueOf(Math.round(raw * 2 / 100.0) / 10.0);
+    static boolean packFitsWh(int wh) {
+        return wh >= PACK_MIN_WH && wh <= PACK_MAX_WH;
+    }
+
+    private static String kwh(int wh) {
+        return String.valueOf(Math.round(wh / 100.0) / 10.0);
     }
 
     // ---- DATC (climate) --------------------------------------------------------
