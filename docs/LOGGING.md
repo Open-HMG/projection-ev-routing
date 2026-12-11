@@ -150,7 +150,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `pwr_compressor_raw` | int | electric A/C compressor power (HEV PWR_E_COMPRESSOR), raw |
 | `pwr_other_ecu_raw` | int | electronics power (HEV PWR_OTHER_ECU), raw |
 | `batt_comp_pwr_raw` | int | A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw |
-| `can_db_gen` | int | the car's CAN database generation (HMG-API's `framework.hev_service.can_db_generation`): 2 on E-GMP; below 2 the car sends the four above and not `hvac_raw`. Blank while not known (an HMG-API map without the point, the NEMESIS build) |
+| `can_db_gen` | int | the car's CAN database generation (HMG-API's `framework.HevService.canDbGeneration`): 2 on E-GMP; below 2 the car sends the four above and not `hvac_raw`. Blank while not known (an HMG-API map without the point, the NEMESIS build) |
 
 Climate values come from `IDATCService.getVRClimateStatus(flag)` (txn 0x29, a pure getter over the DATC service's caches; flags `DATCFlag` 2, 5, 6, 8, 9, 12, 13). Drive mode comes from a passive `IBCMListener` (the service pushes the cached mode on registration and every change); `getDriveMode()` is never called because it sends a MICOM request and can show the drive-mode pop-up.
 

@@ -96,7 +96,7 @@ final class HmgCar {
     }
 
     /** HMG-API's hook point for HEV getCanDBGenerationInfo (HMG-API #525); not in older maps */
-    static final String CAN_DB_POINT = "framework.hev_service.can_db_generation";
+    static final String CAN_DB_POINT = "framework.HevService.canDbGeneration";
 
     /**
      * The car's CAN database generation (CanDb), -1 if this HMG-API's map for the car
