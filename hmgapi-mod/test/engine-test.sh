@@ -231,8 +231,9 @@ PY
         set +e; r=$(java -cp "$CP:$D" C "$ours" "hmgapi-mod/route/aa-tbt-$md5.recipe" "hmgapi-mod/recipes/ev-sensor-$md5.recipe" 2>&1); rc=$?; set -e
         has "recipe $name: the Wireless mod's route data recipe plus ours, no region twice" "same regions" "$r"
         [ $rc -eq 0 ] || { echo "FAIL  recipe check: $r"; fail=1; }
+        # (the entries before the first of the energy model's own recipes)
         has "$name listed in mod.json before the energy model's own" "recipes/$name.recipe" \
-            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0:3])' "$MOD/mod.json")"
+            "$(python3 -c 'import json,sys; n=json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"]; print(n[:min(k for k, x in enumerate(n) if "route-" not in x)])' "$MOD/mod.json")"
     done
 }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }

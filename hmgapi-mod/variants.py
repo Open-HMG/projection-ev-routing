@@ -39,7 +39,7 @@ def standalone(mod, settings):
             assert old in s["description"], "settings.json preconditioning text changed: update variants.py"
             s = dict(s, description=s["description"].replace(old,
                 "Needs Maps' route data, which this build's Android Auto library patch adds on the "
-                "library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."))
+                "library builds it has one for (the mod's README lists them)."))
         keep.append(s)
     return mod, dict(settings, settings=keep)
 
