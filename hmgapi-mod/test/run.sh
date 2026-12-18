@@ -12,6 +12,9 @@
 #  - recipe-test.sh: tools/mkrecipe.py and NativeCheck on synthetic libraries
 #  - sites-test.sh: recipes/ev-sensor.sites by HMG-API's SiteFind on a stock library
 #    (SITEFIND_CP, EV_STOCK_LIBRARY; skipped without them)
+#  - stock-test.sh: the fixed library recipes on stock libraries (EV_STOCK_LIBS, a folder;
+#    skipped without it): made again by the tools, each on its own library only, both mods'
+#    together, NativeCheck finds them
 #  - check-scripts.sh, offload-test.sh: the offload service script
 #  - engine-test.sh: both built mods through HMG-API's own engine (needs
 #    sh hmgapi-mod/build.sh first)
@@ -52,6 +55,7 @@ java -cp "$CP" dev.egmp.aaev.RelayTest
 java -cp "$CP" com.google.android.projection.protocol.SitesCheckTest hmgapi-mod/recipes/ev-sensor.sites
 CP="$CP" sh hmgapi-mod/test/recipe-test.sh
 sh hmgapi-mod/test/sites-test.sh
+CP="$CP" HMGAPI_SDK="$HMGAPI_SDK" sh hmgapi-mod/test/stock-test.sh
 
 HMGAPI_SDK="$HMGAPI_SDK" sh hmgapi-mod/test/check-scripts.sh
 sh hmgapi-mod/test/offload-test.sh

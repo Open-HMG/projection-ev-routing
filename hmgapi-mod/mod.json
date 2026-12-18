@@ -29,7 +29,13 @@
     "native": {
       "libautoreceiver_infobank.so": [
         "recipes/ev-sensor-48ee793a.recipe",
-        "recipes/ev-sensor-dbfe7bd2.recipe"
+        "recipes/ev-sensor-dbfe7bd2.recipe",
+        "recipes/ev-sensor-a0bea1c4.recipe",
+        "recipes/ev-sensor-c4fbccdf.recipe",
+        "recipes/ev-sensor-90e39902.recipe",
+        "recipes/ev-sensor-7f8fbddd.recipe",
+        "recipes/ev-sensor-c35367d5.recipe",
+        "recipes/ev-sensor-e9002b05.recipe"
       ]
     },
     "native_sites": {

@@ -10,8 +10,9 @@ that still has the stock bytes at the sites below: the stock file (md5
 it (c08410a8...), which never touch these sites.
 
 Another library build (another firmware or region): find the same three
-instructions and queueOutgoing in it (docs/RESEARCH.md 5d says how they were
-found; a disassembler such as capstone), then
+instructions and queueOutgoing in it (tools/evsites.py prints the options below,
+checked against the US and Ioniq 6 builds; docs/RESEARCH.md 5d says how they were
+first found), then
   mkrecipe.py <that build> recipes/ev-sensor-<its md5, 8 chars>.recipe \
       --id ev-sensor-<8 chars> --sites 0x...,0x...,0x... --queue 0x... \
       --avoid <the Wireless mod's recipe for that build>
