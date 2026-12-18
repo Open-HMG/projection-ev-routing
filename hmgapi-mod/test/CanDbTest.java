@@ -168,6 +168,22 @@ public final class CanDbTest {
         CanDb.set(CanDb.UNKNOWN);
         check("not known: the navigation packet's only", EvCar.rangeKm(60000) == -1);
 
+        // A fresh Creta packet can carry no range even while the HEV reading is valid.
+        EvCar.cacheDte(0xffff, 0xff);
+        check("fresh packet, unavailable range: unknown in the drive log", EvCar.navFresh() && EvCar.dteRaw() == -1);
+        CanDb.set(0);
+        check("generation 0: fall back to 0x26", EvCar.rangeKm(60000) == 218);
+        CanDb.set(2);
+        check("generation 2: no HEV fallback", EvCar.rangeKm(60000) == -1);
+        CanDb.set(CanDb.UNKNOWN);
+        check("unknown generation: no HEV fallback", EvCar.rangeKm(60000) == -1);
+        CanDb.set(0);
+        EvCar.cacheDte(0, 0);
+        check("zero km is a valid navigation range", EvCar.rangeKm(60000) == 0);
+        EvCar.cacheDte(150, 8);
+        check("valid navigation range still wins", EvCar.rangeKm(60000) == 158);
+        CanDb.set(CanDb.UNKNOWN);
+
         // climate power not sent (0xffff): unknown, not 1.3 MW
         EvModelSender.resetHvac();
         check("hvac: 0xffff is unknown", EvModelSender.hvacStep(0xffff, 0) == EvModelSender.HVAC_UNKNOWN);

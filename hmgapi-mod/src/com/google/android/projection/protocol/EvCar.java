@@ -331,8 +331,15 @@ final class EvCar {
 
     /** VCU_DTE_BASE + VCU_DTE_ADD (km) from a fresh packet, -1 if unknown. */
     static int dteRaw() {
-        int b = sDteBase;
-        return navFresh() && b >= 0 ? b + sDteAdd : -1;
+        if (!navFresh()) {
+            return -1;
+        }
+        int base = sDteBase, add = sDteAdd;
+        // Both fields are all ones on the Creta Electric when the packet carries no range.
+        if (base < 0 || add < 0 || (base == 0xffff && add == 0xff)) {
+            return -1;
+        }
+        return base + add;
     }
 
     /** HEV ADDED_DIST_DATC_OFF (bits 8-23: the range, km) and DISPLAY_DTE_OFF (1: the cluster hides it) */
@@ -425,6 +432,14 @@ final class EvCar {
             return null;   // no size to check: the learned capacity is capped anyway
         }
         return packFitsWh(implied) ? null : "pack about " + kwh(implied) + " kWh (energy / SOC), the model is for 50-90 kWh";
+    }
+
+    /** host tests: a fresh navigation packet with these range fields */
+    static void cacheDte(int base, int add) {
+        int[] d = new int[IDX_DTE_ADD + 1];
+        d[IDX_DTE_BASE] = base;
+        d[IDX_DTE_ADD] = add;
+        sNavListener.onHandleBatteryInfoResp(d);
     }
 
     /** host tests: put a reading in the HEV cache as if just read */
