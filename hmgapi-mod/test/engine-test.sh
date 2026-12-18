@@ -159,7 +159,8 @@ check_mod() {
         echo "$out" > "$T/plan-$ID-$P.txt"
     done
     # which cars the mod is for (mod.json "system"), by HMG-API's own check: every EV
-    # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric),
+    # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric, Creta
+    # Electric, Inster/Casper Electric, Porter II Electric, Bongo III EV, Ray EV),
     # any region and firmware. Whether it
     # runs is then up to HMG-API's map for that unit (hooks off without one), the library
     # recipe for its Android Auto library build (no energy model without one), and the
@@ -167,13 +168,18 @@ check_mod() {
     for P in NEEV23.USA.0000.V017.001.261201 NEEV23SE.USA.0000.V015.012.260507 CEEV.USA.0000.V016.010.260903 \
              CEEV.USA.0000.V017.001.261201 NEEV23.USA.0000.V014.005.250101 CVEV.USA.0000.V015.012.260507 \
              CVEV.CAN.0000.V015.010.260206 NEEV.CAN.0000.V015.010.260206 OSEV.USA.0000.V015.012.260507 \
-             SG2EV.USA.0000.V015.012.260507 DE22EV.CAN.0000.V015.010.260206 SK3EV22.USA.0000.V015.012.260507; do
+             SG2EV.USA.0000.V015.012.260507 DE22EV.CAN.0000.V015.010.260206 SK3EV22.USA.0000.V015.012.260507 \
+             OSPEEV.USA.0000.V016.010.260903 OSPEEV23.CAN.0000.V016.010.260903 SK3EVPE.USA.0000.V016.010.260903 \
+             SU2IEV.IND.0000.V103.001.260902 AX1EV.JPN.0000.V006.001.260729 AX1EVKEV.KOR.0000.V039.001.260902 \
+             HREV24.KOR.0000.V039.001.260902 PUEV26.KOR.0000.V039.001.260902 TAMEV.KOR.0000.V039.001.260902; do
         has "$P: for this car" "ok: $ID supports this unit" "$(sys $P)"
     done
     has "a Kia K5 (gas): not for this car" "needs model" "$(sys DL3.USA.0000.V015.012.260507)"
     has "a K5 Hybrid: not for this car" "needs model" "$(sys DL3HEV.USA.0000.V015.012.260507)"
     has "a Niro Hybrid: not for this car" "needs model" "$(sys SG2HEV.USA.0000.V015.012.260507)"
     has "a Niro Plug-in Hybrid: not for this car" "needs model" "$(sys SG2PHEV.USA.0000.V015.012.260507)"
+    has "a Porter II (diesel): not for this car" "needs model" "$(sys HR24.KOR.0000.V039.001.260902)"
+    has "a Creta (gas): not for this car" "needs model" "$(sys SU2I25.IND.0000.V102.001.260430)"
     P=NEEV23.USA.0000.V017.001.261201
     if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
     eng plan
@@ -231,8 +237,9 @@ PY
         set +e; r=$(java -cp "$CP:$D" C "$ours" "hmgapi-mod/route/aa-tbt-$md5.recipe" "hmgapi-mod/recipes/ev-sensor-$md5.recipe" 2>&1); rc=$?; set -e
         has "recipe $name: the Wireless mod's route data recipe plus ours, no region twice" "same regions" "$r"
         [ $rc -eq 0 ] || { echo "FAIL  recipe check: $r"; fail=1; }
+        # (the entries before the first of the energy model's own recipes)
         has "$name listed in mod.json before the energy model's own" "recipes/$name.recipe" \
-            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0:3])' "$MOD/mod.json")"
+            "$(python3 -c 'import json,sys; n=json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"]; print(n[:min(k for k, x in enumerate(n) if "route-" not in x)])' "$MOD/mod.json")"
     done
 }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
