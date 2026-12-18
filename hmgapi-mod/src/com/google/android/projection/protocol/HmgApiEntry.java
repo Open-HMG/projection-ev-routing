@@ -357,6 +357,16 @@ public final class HmgApiEntry extends ModEntry {
             return;
         }
         sMod = mod;
+        CanDb.source(new CanDb.Source() {
+            @Override
+            public int read() {
+                try {
+                    return HmgCar.canDbGeneration();
+                } catch (Exception e) {
+                    return CanDb.UNKNOWN;
+                }
+            }
+        });
         Precond.configure(precondConfig(mod));
         if (!Points.complete("gpm")) {
             mod.error("GPM isn't fully mapped on this car: EV routing stays off", null);
@@ -387,7 +397,7 @@ public final class HmgApiEntry extends ModEntry {
             // another EV (mod.json "system"): E-GMP values to start from, learned faster
             RoadLearn.setPrior(RoadLearn.PRIOR_OTHER);
             ChargeLearn.setPrior(ChargeLearn.PRIOR_OTHER);
-            mod.log("not an E-GMP car (" + product + "): the energy model starts from E-GMP values and learns"
+            mod.log("not an E-GMP car (" + product + ", " + CanDb.describe() + "): the energy model starts from E-GMP values and learns"
                     + " this car as it drives (road load from " + RoadLearn.samples() + " highway stretches so far"
                     + (on("model_learning") ? "" : ", learning off") + "; capacity from charges above 60%; DC charge"
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
