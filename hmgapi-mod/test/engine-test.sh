@@ -310,6 +310,23 @@ sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.Syste
 check_mod "$FULL" full
 check_mod "$SOLO" standalone
 
+# the EVs from HMG-API 2.0's newer maps, matched by product and firmware as the maps list them
+# (AwsomeFox on #60): each map's products accepted, a build of the same model with no map not
+echo "=== the EVs on the newer maps"
+for MOD in "$FULL" "$SOLO"; do
+    id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$MOD/mod.json")
+    for P in OSPEEV.USA.0000.V100.001.260903 OSPEEV23.CAN.0000.V100.001.260903 SK3EVPE.USA.0000.V100.001.260903 \
+             OSPEEV.BRA.0000.V100.001.260415 SU2IEV.IND.0000.V102.001.260430 SU2IEV.IND.0000.V100.001.260902 \
+             AX1EV.JPN.0000.V100.001.260729 AX1EV.KOR.0000.V100.001.260902 AX1EVKEV.KOR.0000.V100.001.260902 \
+             HREV22.KOR.0000.V100.001.260902 PUEV26.KOR.0000.V100.001.260902 TAMEV.KOR.0000.V100.001.260902; do
+        has "$id: $P accepted" "ok: $id supports this unit" "$(sys $P)"
+    done
+    for P in OSPEEV.USA.0000.V100.001.260507 SK3EVPE.CAN.0000.V100.001.260206 AX1EV.USA.0000.V100.001.260903 \
+             TAMEV.KOR.0000.V100.001.260415; do
+        hasnt "$id: $P (no map for it) refused" "supports this unit" "$(sys $P)"
+    done
+done
+
 echo "=== both"
 P=NEEV23.USA.0000.V015.012.260507
 unit $P "$FULL" "$SOLO" "$WIRELESS"
