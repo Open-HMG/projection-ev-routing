@@ -51,21 +51,6 @@ public final class PrecondCore {
         void log(String msg);
     }
 
-    /** A message for the driver on the head unit's screen (the car's own toast). */
-    public interface Notice {
-        void show(String text);
-    }
-
-    /**
-     * Shown once per route when a start is held back only because the car's own
-     * Battery conditioning EV setting is off: the owner can't see that anywhere else
-     * (issue #43: the setting had been turned off, and every charger leg waited).
-     * Only the HMG-API build sets a Notice: it has its own "preconditioning" switch,
-     * while in the NEMESIS build the car's setting is the documented off switch.
-     */
-    public static final String SETTING_OFF_NOTICE =
-            "No battery preconditioning for this charger: Battery conditioning is off in the car's EV settings.";
-
     // ---- states (int so a logger can read them cheaply) --------------------
     public static final int ST_OFF = 0;         // switch off: parse only
     public static final int ST_IDLE = 1;        // no DC charger target
@@ -186,11 +171,6 @@ public final class PrecondCore {
     private boolean journalBroken;
     private long lastStatusOk;
     private String waitReason = "";
-    /** why the last start attempt waited, as a short code for the EV log (see waitCode()); "" none */
-    private String waitCode = "";
-    private Notice notice;
-    /** SETTING_OFF_NOTICE shown on this route */
-    private boolean settingNoticeShown;
 
     // published for other threads
     private volatile int pubState = ST_OFF;
@@ -201,7 +181,6 @@ public final class PrecondCore {
     private volatile int pubKw = -1;
     private volatile int pubDepWh = -1;
     private volatile int pubChgS = -1;
-    private volatile String pubWait = "";
 
     private Config config = DEFAULT_CONFIG;
 
@@ -209,11 +188,6 @@ public final class PrecondCore {
         this.vehicle = vehicle;
         this.journal = journal;
         this.logger = logger;
-    }
-
-    /** Where SETTING_OFF_NOTICE goes (null: nowhere). Same thread as the rest. */
-    public void setNotice(Notice n) {
-        notice = n;
     }
 
     public Config config() {
@@ -232,7 +206,6 @@ public final class PrecondCore {
         config = next;
         logger.log("settings: " + next);
         waitReason = "";
-        waitCode = "";
         pickTarget(now);
         publish();
     }
@@ -270,16 +243,6 @@ public final class PrecondCore {
     /** Maps' planned charging time at that stop, s; -1 unknown or none. */
     public int chargerChargeSeconds() {
         return pubChgS;
-    }
-
-    /**
-     * Why preconditioning is waiting, as a short code for the EV log; "" when it isn't
-     * (states other than WAITING, HANDS_OFF and ERROR) or no start was tried yet:
-     * no_distance, at_charger, too_far, start_limit, journal, status_unreadable,
-     * hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified.
-     */
-    public String waitCode() {
-        return pubWait;
     }
 
     /** Needs periodic tick(): guiding, owning a request or cancelling. */
@@ -446,23 +409,23 @@ public final class PrecondCore {
     private void tryStart(long now) {
         NavProto.Remaining r = remainingFor(target);
         if (r == null || r.meters < 0 || r.seconds < 0) {
-            waiting("no_distance", "no distance for target");
+            waiting("no distance for target");
             return;
         }
         if (r.meters < config.arrivalMeters) {
-            waiting("at_charger", "at the charger");
+            waiting("at the charger");
             return;
         }
         if (r.seconds > config.windowSeconds) {
-            waiting("too_far", "more than " + config.windowSeconds / 60 + " min away");
+            waiting("more than " + config.windowSeconds / 60 + " min away");
             return;
         }
         if (startsThisRoute >= config.maxStartsPerRoute) {
-            waiting("start_limit", "start limit for this route");
+            waiting("start limit for this route");
             return;
         }
         if (journalBroken) {
-            waiting("journal", "journal unavailable");
+            waiting("journal unavailable");
             return;
         }
         int enabled, ready, indicator;
@@ -471,41 +434,27 @@ public final class PrecondCore {
             ready = vehicle.readReady();
             indicator = vehicle.readIndicator();
         } catch (Exception e) {
-            waiting("status_unreadable", "vehicle status unavailable");
+            waiting("vehicle status unavailable");
             return;
         }
         if (indicator == 1) {
-            waiting("hands_off", "hands off: car already Active");
+            waiting("hands off: car already Active");
             return;
         }
         if (enabled != 2) {
-            waiting("setting_off:" + enabled, "battery conditioning setting not enabled (" + enabled + ")");
-            // the notice only when the setting is all that's in the way: with the car not READY,
-            // the indicator unknown or the interface unchecked, a start wouldn't go out anyway,
-            // and the route's one notice is kept for when it would
-            if (!settingNoticeShown && ready == 1 && indicator == 0 && vehicle.compatible()) {
-                settingNoticeShown = true;
-                if (notice != null) {
-                    try {
-                        notice.show(SETTING_OFF_NOTICE);
-                        logger.log("notice: Battery conditioning setting is off");
-                    } catch (Exception e) {
-                        logger.log("notice failed: " + e);
-                    }
-                }
-            }
+            waiting("battery conditioning setting not enabled (" + enabled + ")");
             return;
         }
         if (ready != 1) {
-            waiting("not_ready:" + ready, "not READY (" + ready + ")");
+            waiting("not READY (" + ready + ")");
             return;
         }
         if (indicator != 0) {
-            waiting("indicator:" + indicator, "indicator unknown (" + indicator + ")");
+            waiting("indicator unknown (" + indicator + ")");
             return;
         }
         if (!vehicle.compatible()) {
-            waiting("not_verified", "vehicle interface not the verified firmware");
+            waiting("vehicle interface not the verified firmware");
             return;
         }
         try {
@@ -532,15 +481,13 @@ public final class PrecondCore {
             }
             nextMaintain = now + REFRESH_MS;
             waitReason = "";
-            waitCode = "";
         } catch (Exception e) {
             logger.log("start failed: " + e);
             cancelAndLatch("start failed", now);
         }
     }
 
-    private void waiting(String code, String why) {
-        waitCode = code;
+    private void waiting(String why) {
         if (!why.equals(waitReason)) {
             waitReason = why;
             logger.log("waiting: " + why);
@@ -555,9 +502,7 @@ public final class PrecondCore {
         targetKw = -1;
         latched = false;
         startsThisRoute = 0;
-        settingNoticeShown = false;
         waitReason = "";
-        waitCode = "";
         if (owned) {
             cancel(why, now);
         }
@@ -581,7 +526,6 @@ public final class PrecondCore {
         targetId = id;
         if (changed) {
             waitReason = "";
-            waitCode = "";
             if (found != null) {
                 logger.log("target: stop #" + found.index + ", " + kw + " kW");
             } else {
@@ -763,6 +707,5 @@ public final class PrecondCore {
         boolean station = focus != null && focus.hasStation;
         pubDepWh = station ? focus.departureWh : -1;
         pubChgS = station ? focus.chargeSeconds : -1;
-        pubWait = s == ST_WAITING || s == ST_HANDS_OFF || s == ST_ERROR ? waitCode : "";
     }
 }

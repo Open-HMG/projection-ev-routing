@@ -1,11 +1,15 @@
-# Builds and tests the HMG-API mod's two builds on every push and pull request, with the
-# HMG-API mod SDK hmgapi-sdk.json pins and the same Wireless mod as the release workflow.
+# Builds and tests both halves on every push and pull request:
+#   hmgapi-mod  the mod's two builds (egmp-aa-ev with the CarPlay half, and the standalone
+#               build), with the HMG-API mod SDK hmgapi-sdk.json pins and the same Wireless
+#               mod as the release workflow
+#   carplay     the CarPlay mod (carplay/), against the HMG-API source of that same release and
+#               the same Wireless mod, signed with a throwaway key (tools/carplay-ci.sh): its
+#               releases are signed with its own author key, outside this repository
 name: CI
 
 on:
   push:
-    # release branches too, as HMG-API's ci.yml: a release is cut from what was tested there
-    branches: [main, "release/**"]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -13,6 +17,9 @@ permissions:
 
 env:
   WIRELESS_REF: v2.2.0-rc.5
+  # JSON-java for the CarPlay mod's host tests (Maven Central org.json:json)
+  JSON_JAR_VERSION: "20240303"
+  JSON_JAR_SHA256: 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
 
 jobs:
   hmgapi-mod:
@@ -39,6 +46,9 @@ jobs:
       - name: The HMG-API mod SDK (hmgapi-sdk.json) and its hook maps
         run: sh hmgapi-mod/sdk.sh | sed 's/; export.*//' >> "$GITHUB_ENV"
 
+      - name: clang and lld (the CarPlay half's JNI bridge)
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang lld >/dev/null
+
       - name: Build and test
         env:
           WIRELESS: ${{ github.workspace }}/hmgapi-wireless-cp-aa/wireless-carplay-aa
@@ -53,3 +63,55 @@ jobs:
             c=$(sed -n "s/^  $k: *//p" .github/workflows/ci.yml)
             [ "$r" = "$c" ] || { echo "::error::$k is $c here but $r in release.yml"; exit 1; }
           done
+
+  carplay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The HMG-API release hmgapi-sdk.json pins
+        id: hmgapi
+        run: echo "ref=v$(python3 -c 'import json; print(json.load(open("hmgapi-sdk.json"))["version"])')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Open-HMG/HMG-API
+          ref: ${{ steps.hmgapi.outputs.ref }}
+          path: HMG-API
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Open-HMG/hmgapi-wireless-cp-aa
+          ref: ${{ env.WIRELESS_REF }}
+          path: hmgapi-wireless-cp-aa
+
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Tools (clang, lld, pyelftools, JSON-java)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q clang lld >/dev/null
+          pip install -q pyelftools
+          curl -fsSL -o "$RUNNER_TEMP/json.jar" "https://repo1.maven.org/maven2/org/json/json/$JSON_JAR_VERSION/json-$JSON_JAR_VERSION.jar"
+          echo "$JSON_JAR_SHA256  $RUNNER_TEMP/json.jar" | sha256sum -c -
+
+      - name: Android SDK (build-tools with d8, a platform android.jar)
+        run: |
+          ls "$ANDROID_HOME"/build-tools/*/lib/d8.jar >/dev/null 2>&1 && ls "$ANDROID_HOME"/platforms/android-*/android.jar >/dev/null 2>&1 \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          echo "D8_JAR=$(ls "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Build and test the CarPlay mod
+        env:
+          HMGAPI_SRC: ${{ github.workspace }}/HMG-API
+          WIRELESS_SRC: ${{ github.workspace }}/hmgapi-wireless-cp-aa
+          JSON_JAR: ${{ runner.temp }}/json.jar
+          PYTHON: python
+        run: sh tools/carplay-ci.sh

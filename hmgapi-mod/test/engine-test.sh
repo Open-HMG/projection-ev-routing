@@ -24,6 +24,11 @@ FULL=$REPO/build/mod/egmp-aa-ev
 SOLO=$REPO/build/mod/egmp-aa-ev-standalone
 [ -f "$FULL/hooks.jar" ] && [ -f "$SOLO/hooks.jar" ] || { echo "build the mods first: sh hmgapi-mod/build.sh"; exit 1; }
 CP=$HMGAPI_SDK/lib/hmgapi-engine.jar
+# The full build needs HMG-API 2.0 (its optional requirements: HMG-API before 2.0 reads them
+# as plain ones, and its two CarPlay identity providers conflict). With an SDK whose engine
+# is older, its plans are refused, so only that refusal and what needs no plan are checked.
+ENGINE_V=$(javap -cp "$CP" -constants hmgapi.engine.Engine | sed -n 's/.*HMGAPI_VERSION = "\(.*\)";/\1/p')
+case "$ENGINE_V" in [01].*) OLD20=1 ;; *) OLD20=0 ;; esac
 T=$(mktemp -d); D=$(mktemp -d)
 trap 'rm -rf "$T" "$D"' EXIT
 fail=0
@@ -123,11 +128,18 @@ check_mod() {
     MOD=$1; KIND=$2
     ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$MOD/mod.json")
     echo "=== $ID"
+    if [ $KIND = full ] && [ $OLD20 = 1 ]; then
+        P=NEEV23.USA.0000.V015.012.260507
+        unit $P "$MOD" "$WIRELESS"
+        eng plan
+        has "$P: below HMG-API 2.0 (this SDK's engine is $ENGINE_V) the full build is refused" "needs HMG-API >=2.0.0-0" "$out"
+        echo "skip  $ID's plan checks: they need HMG-API 2.0's engine (HMGAPI_SDK with one)"
+    else
     if [ $KIND = full ]; then
         for P in $OTHER; do
             unit $P "$MOD" "$WIRELESS"
             eng plan
-            hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' || true)"
+            hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' | grep -v ': part [a-z0-9]* left out: ' || true)"
             r=$(echo "$out" | grep "$ID won't load" || true)
             case "$r" in
                 "") echo "ok    $P: hooks load (the Wireless mod runs here)" ;;
@@ -143,7 +155,7 @@ check_mod() {
         if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
         eng plan
         has "$P: plan runs" "$ID" "$out"
-        hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' || true)"
+        hasnt "$P: no mod.json errors, matches the car" "$ID: " "$(echo "$out" | grep -i 'error\|isn.t one\|must be\|needs \|matches none' | grep -v ': part [a-z0-9]* left out: ' || true)"
         # (the conditioning command's own description says when a start is refused)
         hasnt "$P: hooks not refused" "refused" "$(echo "$out" | grep -v '^vehicle ' || true)"
         hasnt "$P: hooks load" "won't load" "$out"
@@ -156,11 +168,46 @@ check_mod() {
         # both builds precondition: the standalone one with its own route data patch
         has "$P: conditioning command" "conditioning" "$out"
         has "$P: relay service" "relay" "$out"
+        if [ $KIND = full ]; then
+            # the CarPlay half's files (mod.json parts, patches.json): its four models only, each with its profile
+            case $P in
+                NEEV23.*|NEEV.*) want=hyundai/ioniq-5 ;;
+                CVEV.*) want=kia/ev6 ;;
+                CEEV.*) want=hyundai/ioniq-6 ;;
+                *) want= ;;
+            esac
+            if [ -n "$want" ]; then
+                has "$P: the CarPlay half's bridge" "/system/lib/libcarplayev.so [$ID]" "$out"
+                has "$P: its ${want#*/} profile" "/system/etc/carplay.ev-routing/profile.json [$ID] -> $(md5of carplay/vehicles/$want/profiles.json)" "$out"
+            else
+                hasnt "$P: no CarPlay files on another model" "libcarplayev" "$out"
+            fi
+        else
+            hasnt "$P: no CarPlay half in the standalone build" "libcarplayev" "$out"
+        fi
         echo "$out" > "$T/plan-$ID-$P.txt"
     done
+    if [ $KIND = full ]; then
+        P=NEEV23.USA.0000.V015.012.260507
+        unit $P "$MOD" "$WIRELESS"
+        echo '{"carplay_ev": false}' > "$R/data/hmgapi/settings/$ID.json"
+        eng plan
+        hasnt "$P: CarPlay EV routing off: no bridge" "libcarplayev" "$out"
+        hasnt "$P: ... and no profile" "carplay.ev-routing" "$out"
+        has "$P: ... the Android Auto half as before" "gpm.navigation_status.next_turn: " "$out"
+        has "takes over from the CarPlay mod (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0']" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("replaces"))' "$MOD/mod.json")"
+        has "... and never runs beside it" "egmp-carplay-ev-routing" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conflicts"])' "$MOD/mod.json")"
+        has "the CarPlay mod's capacity setting carried over: same key, a text default" "auto" \
+            "$(python3 -c 'import json,sys; print([s["default"] for s in json.load(open(sys.argv[1]))["settings"] if s["key"] == "battery_capacity_wh_override"])' "$MOD/settings.json")"
+    else
+        hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \
+            "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("replaces"), m.get("parts"), [s["key"] for s in json.load(open(sys.argv[2]))["settings"]])' "$MOD/mod.json" "$MOD/settings.json")"
+    fi
+    fi
     # which cars the mod is for (mod.json "system"), by HMG-API's own check: every EV
-    # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric, Creta
-    # Electric, Inster/Casper Electric, Porter II Electric, Bongo III EV, Ray EV),
+    # model HMG-API can map (E-GMP, and Kona Electric, Niro EV, Soul EV, Ioniq Electric),
     # any region and firmware. Whether it
     # runs is then up to HMG-API's map for that unit (hooks off without one), the library
     # recipe for its Android Auto library build (no energy model without one), and the
@@ -168,28 +215,28 @@ check_mod() {
     for P in NEEV23.USA.0000.V017.001.261201 NEEV23SE.USA.0000.V015.012.260507 CEEV.USA.0000.V016.010.260903 \
              CEEV.USA.0000.V017.001.261201 NEEV23.USA.0000.V014.005.250101 CVEV.USA.0000.V015.012.260507 \
              CVEV.CAN.0000.V015.010.260206 NEEV.CAN.0000.V015.010.260206 OSEV.USA.0000.V015.012.260507 \
-             SG2EV.USA.0000.V015.012.260507 DE22EV.CAN.0000.V015.010.260206 SK3EV22.USA.0000.V015.012.260507 \
-             OSPEEV.USA.0000.V016.010.260903 OSPEEV23.CAN.0000.V016.010.260903 SK3EVPE.USA.0000.V016.010.260903 \
-             SU2IEV.IND.0000.V103.001.260902 AX1EV.JPN.0000.V006.001.260729 AX1EVKEV.KOR.0000.V039.001.260902 \
-             HREV24.KOR.0000.V039.001.260902 PUEV26.KOR.0000.V039.001.260902 TAMEV.KOR.0000.V039.001.260902; do
+             SG2EV.USA.0000.V015.012.260507 DE22EV.CAN.0000.V015.010.260206 SK3EV22.USA.0000.V015.012.260507; do
         has "$P: for this car" "ok: $ID supports this unit" "$(sys $P)"
     done
     has "a Kia K5 (gas): not for this car" "needs model" "$(sys DL3.USA.0000.V015.012.260507)"
     has "a K5 Hybrid: not for this car" "needs model" "$(sys DL3HEV.USA.0000.V015.012.260507)"
     has "a Niro Hybrid: not for this car" "needs model" "$(sys SG2HEV.USA.0000.V015.012.260507)"
     has "a Niro Plug-in Hybrid: not for this car" "needs model" "$(sys SG2PHEV.USA.0000.V015.012.260507)"
-    has "a Porter II (diesel): not for this car" "needs model" "$(sys HR24.KOR.0000.V039.001.260902)"
-    has "a Creta (gas): not for this car" "needs model" "$(sys SU2I25.IND.0000.V102.001.260430)"
-    P=NEEV23.USA.0000.V017.001.261201
-    if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
-    eng plan
-    has "$P: no map yet, so its hooks are off" "$ID won't load" "$out"
+    if [ $KIND = standalone ] || [ $OLD20 = 0 ]; then
+        P=NEEV23.USA.0000.V017.001.261201
+        if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
+        eng plan
+        has "$P: no map yet, so its hooks are off" "$ID won't load" "$out"
+    fi
 
     # every hook point the mod declares is in each car's map (the "all hooks are there" check)
     for m in $(for c in "$HMGAPI_MAPS"/*/*/*/*/car.json; do dirname "$c"; done); do
-    r=$(python3 - "$MOD/mod.json" "$m" <<'PY'
-import glob, json, sys
+    r=$(python3 - "$MOD/mod.json" "$m" "$HMGAPI_SDK/aliases.json" <<'PY'
+import glob, json, os, sys
 mod = json.load(open(sys.argv[1]))
+# HMG-API 2.0 renamed its points (old id -> new id in the SDK's aliases.json) and maps them
+# by the new ids; the engine takes a mod's old ids through the same table
+aliases = json.load(open(sys.argv[3])) if os.path.exists(sys.argv[3]) else {}
 have = {}
 for f in glob.glob(sys.argv[2] + "/*.json"):
     if not f.endswith("/car.json"):
@@ -205,7 +252,7 @@ want = list(mod["hooks"]["points"]) + [
     "framework.hscan_service.car_speed", "framework.hscan_service.hv_health",
     "framework.bcm_service.register_listener", "framework.bcm_listener", "framework.bcm_listener_stub",
     "framework.bcm_listener_stub.as_interface", "framework.runtime.load_library", "framework.runtime.load"]
-gone = [p for p in want if p not in have or p in missing]
+gone = [p for p in want if aliases.get(p, p) not in have or aliases.get(p, p) in missing]
 print("missing: " + " ".join(gone) if gone else "all %d mapped" % len(want))
 PY
 )
@@ -228,20 +275,36 @@ PY
         [ -f "$wireless" ] && has "recipe ev-sensor-$suffix clear of the matching Wireless recipe" "clear of aa-tbt-$suffix" "$r"
         [ $rc -eq 0 ] || { echo "FAIL  recipe check: $r"; fail=1; }
     done
-    # the standalone build's: the energy model's and the Wireless mod's route data in one, each
+    # both builds': the energy model's and the Wireless mod's route data in one, each
     # as the Wireless mod has it (so its regions are the Wireless recipe's, and ours clear of them)
     for ours in "$MOD"/recipes/ev-sensor-route-*.recipe "$MOD"/recipes/route-*.recipe; do
         [ -f "$ours" ] || continue
-        [ $KIND = standalone ] || { echo "FAIL  ${ours##*/} in the full build"; fail=1; }
         name=${ours##*/}; name=${name%.recipe}; md5=${name##*-}
         set +e; r=$(java -cp "$CP:$D" C "$ours" "hmgapi-mod/route/aa-tbt-$md5.recipe" "hmgapi-mod/recipes/ev-sensor-$md5.recipe" 2>&1); rc=$?; set -e
         has "recipe $name: the Wireless mod's route data recipe plus ours, no region twice" "same regions" "$r"
         [ $rc -eq 0 ] || { echo "FAIL  recipe check: $r"; fail=1; }
-        # (the entries before the first of the energy model's own recipes)
         has "$name listed in mod.json before the energy model's own" "recipes/$name.recipe" \
-            "$(python3 -c 'import json,sys; n=json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"]; print(n[:min(k for k, x in enumerate(n) if "route-" not in x)])' "$MOD/mod.json")"
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0:3])' "$MOD/mod.json")"
     done
+    # the relocatable ones (variants.py route_sites): ev-sensor.sites merged with each of
+    # projection-tbt's route data recipes first, then ev-sensor.sites, then the route data alone
+    has "relocatable recipes in order: energy model and route data, energy model, route data" "in order" \
+        "$(python3 -I - "$MOD" <<'PY'
+import json, os, sys
+ns = json.load(open(sys.argv[1] + "/mod.json"))["hooks"]["native_sites"]["libautoreceiver_infobank.so"]
+tbt = sorted((f for f in os.listdir("hmgapi-mod/route") if f.endswith(".sites")), key=lambda f: (f != "aa-tbt.sites", f))
+want = (["recipes/ev-sensor-route%s.sites" % f[6:-6] for f in tbt] + ["recipes/ev-sensor.sites"]
+        + ["recipes/route%s.sites" % f[6:-6] for f in tbt])
+gone = [n for n in want if not os.path.isfile(os.path.join(sys.argv[1], n))]
+print("in order" if ns == want and not gone else "got %s, missing %s" % (ns, gone))
+PY
+)"
+    # the CarPlay mod's author's handover (key-handover.json, for "replaces"): the full build
+    # carries it once it exists in hmgapi-mod/, the standalone build (no "replaces") never
+    want=no; [ "$KIND" = full ] && [ -f hmgapi-mod/key-handover.json ] && want=yes
+    has "key-handover.json in the $KIND build: $want" "$want" "$([ -f "$MOD/key-handover.json" ] && echo yes || echo no)"
 }
+md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
 
 check_mod "$FULL" full
@@ -260,5 +323,31 @@ eng plan
 # (the fake unit has no Wi-Fi chip, so the Wireless mod itself reports it doesn't fit: not a conflict)
 hasnt "standalone beside the Wireless mod: no conflict" "conflict" "$out"
 
-echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"
+if [ $OLD20 = 0 ]; then
+echo "=== Wireless 3.0"
+# Wireless 3.0 moves its turn-by-turn library patch (Maps' route data) to projection-tbt: the
+# full build carries that patch too (merged with the energy model's, as the standalone build),
+# so it runs beside 3.0, and yields its route data to Phone Turn-by-Turn when that's on (ModTest)
+W3=$D/wireless3/wireless-carplay-aa
+mkdir -p "$D/wireless3" && cp -r "$WIRELESS" "$W3"
+python3 - "$W3/mod.json" <<'PY2'
+import json, sys
+m = json.load(open(sys.argv[1])); m["version"] = "3.0.0-beta.1"
+json.dump(m, open(sys.argv[1], "w"), indent=2)
+PY2
+unit $P "$FULL" "$W3"
+eng plan
+hasnt "full build beside Wireless 3.0.0-beta.1: loads" "egmp-aa-ev won't load" "$out"
+has "... its route data recipes listed first" "ev-sensor-route" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["native"]["libautoreceiver_infobank.so"][0].split("/")[-1].rsplit("-",1)[0])' "$FULL/mod.json")"
+
+echo "=== no Wireless mod (no Wi-Fi chip, wired only)"
+# HMG-API 2.0 loads the full build without its optional requirements: Android Auto runs, and
+# the CarPlay half stays off unless CarPlay Identity or Wireless 2.2 is on (ModTest)
+unit $P "$FULL"
+eng plan
+hasnt "full build alone: loads" "egmp-aa-ev won't load" "$out"
+has "... says it runs without them" "optional" "$out"
+fi
+
+[ -f "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt" ] && { echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"; }
 exit $fail

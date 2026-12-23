@@ -111,7 +111,6 @@ public final class EvDriveLog {
         "clim_set_raw", "clim_set_c", "clim_unit_raw", "clim_blower_raw",
         "clim_mode_raw", "clim_ac_raw", "clim_auto_raw", "clim_op_raw",
         "nav_charger_dep_wh", "nav_charger_chg_s",
-        "precond_wait",
     };
 
     /** rows go to files in GPM's own folder (EvLogger) */
@@ -389,6 +388,7 @@ public final class EvDriveLog {
         int raw = sAgg.lastEnergyRaw();
         int cap = EvModelSender.capacityWh();
         int availWh = raw > 0 ? raw * EvModelSender.ENRG_WH_PER_UNIT : -1;
+        EvModelSender.learnCapacityRow(half, availWh);   // outside Android Auto sessions
         v[i++] = Long.valueOf((now - sFileStart) / 1000);
         v[i++] = half >= 0 ? Integer.valueOf(half) : null;
         v[i++] = raw > 0 || half >= 0
@@ -472,8 +472,6 @@ public final class EvDriveLog {
         int chg = Precond.chargerChargeSeconds();
         v[i++] = nav && dep >= 0 ? Integer.valueOf(dep) : null;
         v[i++] = nav && chg >= 0 ? Integer.valueOf(chg) : null;
-        String wait = Precond.waitCode();
-        v[i++] = wait.length() > 0 ? wait : null;
         if (i != v.length) {
             throw new IllegalStateException("log row has " + i + " values for "
                     + v.length + " columns");

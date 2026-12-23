@@ -100,6 +100,12 @@ final class NativeCheck {
         java.util.Arrays.sort(files);
         for (File f : files) {
             if (f.getName().endsWith(".sites")) {
+                // as for the fixed ones below: only relocatable recipes with the energy model's
+                // patches (ev-sensor.sites, ev-sensor-route*.sites); the route data alone
+                // (route*.sites) resolving must not turn the energy model on
+                if (!f.getName().startsWith("ev-sensor")) {
+                    continue;
+                }
                 try {
                     sSites.add(new String[] {dir.getName() + "/" + f.getName(), md5(readBytes(f))});
                 } catch (Exception e) {
@@ -183,7 +189,7 @@ final class NativeCheck {
             try {
                 if (ok.isFile()) {
                     Recipe r = parse(read(ok));
-                    if (!r.offsets.isEmpty()) {
+                    if (!r.offsets.isEmpty() && r.id.startsWith("ev-sensor")) {
                         out.add(new Recipe(r.id + " (found for " + libMd5.substring(0, 8) + ")", r));
                         continue;
                     }

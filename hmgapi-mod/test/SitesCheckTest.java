@@ -27,6 +27,9 @@ public final class SitesCheckTest {
         recipes.mkdirs();
         byte[] text = Files.readAllBytes(new File(a[0]).toPath());   // the shipped ev-sensor.sites
         Files.write(new File(recipes, "ev-sensor.sites").toPath(), text);
+        // the route data alone (variants.py's route*.sites): never a sign the energy model is in place
+        byte[] route = "id route\nfile /system/lib/libautoreceiver_infobank.so\nsite ver 33 00000000000000000000000000000000\npatch ver+0x10 06\n".getBytes("UTF-8");
+        Files.write(new File(recipes, "route.sites").toPath(), route);
         NativeCheck.sSitesDir = new File(t, "sites");
         NativeCheck.load(recipes, "egmp-aa-ev-standalone");
         String lib = "0123456789abcdef0123456789abcdef";
@@ -42,11 +45,16 @@ public final class SitesCheckTest {
         Files.write(kept.toPath(), ("# resolved for " + lib + " by hmgapi.engine.SiteFind\nid ev-sensor-sites\n"
                 + "file /system/lib/libautoreceiver_infobank.so\nverify 0x145002 4 a b\nverify 0xbb3a0 8 c d\n"
                 + "verify 0xbb73c 4 e f\npatch 0x145004 1628\npatch 0xbb3a2 4ff00007\npatch 0xbb73c f6f79bb9\n").getBytes("UTF-8"));
+        File keptRoute = new File(NativeCheck.sSitesDir, "egmp-aa-ev-standalone/recipes_route.sites."
+                + NativeCheck.md5(route).substring(0, 8) + "." + lib + ".recipe");
+        Files.write(keptRoute.toPath(), ("id route\nfile /system/lib/libautoreceiver_infobank.so\nverify 0xb1a00 33 a b\npatch 0xb1a10 06\n").getBytes("UTF-8"));
         why.setLength(0);
         List<NativeCheck.Recipe> rs = NativeCheck.resolvedSites(lib, why);
         check("resolved: its patch lines", rs.size() == 1 && rs.get(0).offsets.size() == 3
                 && rs.get(0).offsets.get(0) == 0x145004L && rs.get(0).id.startsWith("ev-sensor-sites"));
         check("... sensor types up to 23 (no battery % curve)", NativeCheck.maxSensorType(rs.get(0)) == 23);
+        check("the route data alone, resolved and in memory, isn't the energy model: not read at all",
+                rs.size() == 1 && !why.toString().contains("route"));
 
         final byte[] mem = new byte[0x150000];
         NativeCheck.Memory m = new NativeCheck.Memory() {
