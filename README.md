@@ -100,6 +100,29 @@ To collect and share them:
 
 Logs from different cars, climates and battery ages are what improve the energy model most. Format details: [LOGGING](docs/LOGGING.md).
 
+## Keeping what the mod has learned
+
+The mod keeps three things it learned about your car: the usable battery capacity, the highway road load, and the DC charge curve. They're a few numbers in the Android Auto app's own storage, next to the EV logs, not in HMG-API's folder. None of the table below has been checked on a car yet: it's from reading the code.
+
+| What you do | Learned values and EV logs on the head unit |
+|---|---|
+| Update the mod | kept |
+| Remove the mod and install it again | kept |
+| Uninstall HMG-API, also with *Also delete my mods and settings* | kept |
+| Turn *Learn this car* off | the road load and charge curve are deleted, on purpose |
+| Clear the Android Auto app's data, or factory reset the head unit | **lost** |
+| Update the car's own software | not known: make a backup first |
+
+**Backup.** Plug in a USB drive with the `egmp-aa-ev-logs` folder (the one for the EV logs), with *Learn this car* on. The mod writes `learned-<model>.txt` there, for example `learned-NEEV.txt`, and keeps it up to date whenever that drive is in. It holds the model code and the learned numbers: no VIN, serial number, dates or places. EV logs are copied to the drive but never back to the car.
+
+**Restore.** After the reset, install the mod and plug the same drive in **before driving**. Leave it in until a pop-up says something was restored, usually within two minutes. Android Auto uses it from its next connection.
+
+- Only what the car hasn't learned yet is restored, each of the three on its own, and only from a backup of the same model. The capacity is usually learned again within seconds, so the car then keeps its own. After one 10 km highway stretch or one DC stop, the car keeps its own road load or charge curve too.
+- A damaged file, or one with a number out of range, isn't restored at all.
+- If you turned *Learn this car* off and it deleted something, that car doesn't restore a backup when you turn it on again. Only clearing the Android Auto app's data or a factory reset lifts that.
+- When the car has learned less than the backup on the drive, the drive's older file is kept as `learned-<model>-previous.txt` (one such file). The mod never reads that one. To use it after another reset, rename it to `learned-<model>.txt` first.
+- Two cars of the same model need a drive each: the file can't tell them apart.
+
 ## Docs
 
 | | |

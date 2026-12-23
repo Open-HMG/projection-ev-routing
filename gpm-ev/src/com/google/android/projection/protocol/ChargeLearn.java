@@ -312,6 +312,58 @@ final class ChargeLearn {
         }
     }
 
+    /** FILE's lines, checked: {sum, n} for all, then per band; null when save() can't have written them. */
+    static double[][] parse(String[] lines) {
+        if (lines.length != BINS + 1) {
+            return null;
+        }
+        double[][] v = new double[BINS + 1][];
+        try {
+            for (int i = 0; i < v.length; i++) {
+                String[] p = lines[i].trim().split(" ");
+                double sum = Double.parseDouble(p[0]);
+                int n = Integer.parseInt(p[1]);
+                if (!(n >= 0 && sum >= RATIO_MIN * n && sum <= RATIO_MAX * n)) {
+                    return null;
+                }
+                v[i] = new double[] {sum, n};
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return v;
+    }
+
+    /** Caller holds LOCK. */
+    private static void setLocked(double[][] v) {
+        sAllSum = v[0][0];
+        sAllN = (int) v[0][1];
+        for (int b = 0; b < BINS; b++) {
+            sBinSum[b] = v[b + 1][0];
+            sBinN[b] = (int) v[b + 1][1];
+        }
+    }
+
+    /**
+     * Takes over an earlier FILE (a restored backup; its lines), in memory and in FILE; only
+     * while nothing is learned here. Like a new sample, it counts from the next session. Any thread.
+     */
+    static boolean adopt(String[] lines) {
+        double[][] v = parse(lines);
+        synchronized (LOCK) {
+            if (!sEnabled || v == null || v[0][1] == 0) {
+                return false;
+            }
+            load();
+            if (sAllN > 0) {
+                return false;
+            }
+            setLocked(v);
+            save();
+            return true;
+        }
+    }
+
     /** Caller holds LOCK. FILE: "<all sum> <all n>" then "<sum> <n>" per band. */
     private static void load() {
         if (sLoaded) {
@@ -325,27 +377,15 @@ final class ChargeLearn {
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
             try {
-                String[] p = r.readLine().trim().split(" ");
-                double all = Double.parseDouble(p[0]);
-                int allN = Integer.parseInt(p[1]);
-                double[] sum = new double[BINS];
-                int[] n = new int[BINS];
-                for (int b = 0; b < BINS; b++) {
-                    String[] q = r.readLine().trim().split(" ");
-                    sum[b] = Double.parseDouble(q[0]);
-                    n[b] = Integer.parseInt(q[1]);
-                    if (n[b] < 0 || sum[b] < RATIO_MIN * n[b] || sum[b] > RATIO_MAX * n[b]) {
-                        return;
-                    }
+                String[] lines = new String[BINS + 1];
+                for (int i = 0; i < lines.length; i++) {
+                    lines[i] = r.readLine();
                 }
-                if (allN < 0 || all < RATIO_MIN * allN || all > RATIO_MAX * allN) {
-                    return;
+                double[][] v = parse(lines);
+                if (v != null) {
+                    setLocked(v);
+                    Log.i(TAG, "learned charge curve loaded: " + sAllN + " DC sessions");
                 }
-                sAllSum = all;
-                sAllN = allN;
-                System.arraycopy(sum, 0, sBinSum, 0, BINS);
-                System.arraycopy(n, 0, sBinN, 0, BINS);
-                Log.i(TAG, "learned charge curve loaded: " + allN + " DC sessions");
             } finally {
                 r.close();
             }

@@ -19,6 +19,10 @@
 # no drive in, the rows are dropped. Logs from before the setting are still
 # copied, each time a drive is found.
 #
+# It also carries the backup of what the mod has learned about the car
+# (learned-<model>.txt in the same folder) to the drive, and one the car lacks
+# from it: learned_sync, below. GPM makes and checks the text (LearnedBackup).
+#
 # Runs as root (reading GPM's files, writing the drive). Its output is the
 # service's log in HMG-API (hmgapid service-log offload). Only the head unit's
 # own toolbox commands (no sed/awk/stat/wc).
@@ -27,6 +31,7 @@
 MOD=egmp-aa-ev
 FOLDER=egmp-aa-ev-logs
 SRC=${EVLOG_SRC:-/data/data/com.google.android.projection.sink/files/evlog}
+FILES=${SRC%/*}     # GPM's files dir
 POLL_S=${EVLOG_POLL_S:-20}
 FEED_TAG=EvLogUsb
 MAX_ROWS=20000      # a file on the drive: about 4 MB, as on the head unit
@@ -167,6 +172,155 @@ folders() {
     done
 }
 
+# ---- what the mod has learned about the car: backup and restore ----
+#
+# GPM (LearnedBackup.java) keeps learned_backup in its files dir: the backup's
+# text, there only while "Learn this car" is on. When the drive's file has a
+# value the car lacks, it's handed to GPM as learned_restore, and nothing is
+# written to a drive until GPM has answered (learned_restored) and deleted it,
+# so a car that has just been wiped can't replace a good backup first. GPM does
+# the checking and gives the values to the learners: this script never writes
+# their files. The formats and limits here only bound what is read.
+
+NL='
+'
+LEARNED_MAGIC="# egmp-aa-ev-learned v"
+LEARNED_MAX=4096    # LearnedBackup.MAX_BYTES
+LEARNED_BAD="*[!A-Za-z0-9 .:;=+#_$NL-]*"
+OFFERED=            # the last text handed to GPM: not again after its answer
+
+# T: a backup's text; 1 when it can't be read, 2 when it can't be a backup.
+# Never reads more than 5 KB of a file from a drive.
+read_learned() {
+    T=$(dd if="$1" bs=1024 count=5 2>/dev/null) || return 1
+    [ "${#T}" -le "$LEARNED_MAX" ] || return 2
+    case "$T" in
+        $LEARNED_BAD) return 2 ;;
+        "$LEARNED_MAGIC"*) return 0 ;;
+    esac
+    return 2
+}
+
+# V: the value of key $2 in the text $1, empty when it has none
+value_of() {
+    V="$NL$1$NL"
+    case "$V" in
+        *"$NL$2="*)
+            V=${V#*"$NL$2="}
+            V=${V%%"$NL"*}
+            ;;
+        *) V= ;;
+    esac
+}
+
+# N: how much key $2 was learned from (road_scale "<sum> <n>", charge_curve "<sum> <n>;...")
+count_of() {
+    value_of "$1" "$2"
+    N=${V%%;*}
+    N=${N##* }
+    case "$N" in ''|*[!0-9]*|???????*) N=0 ;; esac
+}
+
+# the text $1 has a value that $2 lacks
+has_more_values() {
+    local _k
+    for _k in capacity_wh road_scale charge_curve; do
+        value_of "$1" "$_k"
+        [ -n "$V" ] || continue
+        value_of "$2" "$_k"
+        [ -n "$V" ] || return 0
+    done
+    return 1
+}
+
+# the text $1 was learned from more than $2, or is a later version's
+worth_keeping() {
+    local _k _n
+    case "$1" in "${LEARNED_MAGIC}1$NL"*) ;; *) return 0 ;; esac
+    for _k in road_scale charge_curve; do
+        count_of "$1" "$_k"
+        _n=$N
+        count_of "$2" "$_k"
+        [ "$_n" -gt "$N" ] && return 0
+    done
+    return 1
+}
+
+# Hand the text $1 to GPM: a new file (set -C: never through a link), renamed when whole.
+offer_learned() {
+    local _tmp="$FILES/.learned_restore.tmp"
+    rm -f "$_tmp" 2>/dev/null
+    if (umask 022; set -C; echo "$1" > "$_tmp") 2>/dev/null && [ "$(cat "$_tmp" 2>/dev/null)" = "$1" ] \
+            && mv "$_tmp" "$FILES/learned_restore" 2>/dev/null; then
+        OFFERED=$1
+        return 0
+    fi
+    rm -f "$_tmp" 2>/dev/null
+    return 1
+}
+
+# GPM's answer to an offered backup, with or without the drive still in
+learned_result() {
+    local _r=
+    [ -f "$FILES/learned_restored" ] || return 0
+    read -r _r < "$FILES/learned_restored"
+    rm -f "$FILES/learned_restored"
+    case "$_r" in *[!A-Za-z0-9\ _:,.-]*) _r="unreadable answer" ;; esac
+    log "learned values: $_r"
+    case "$_r" in
+        "restored "*) toast "AA EV: what the mod had learned about this car was restored from the USB drive." ;;
+    esac
+}
+
+# The backup in the drive's folder $1: hand it to GPM, or bring it up to date.
+learned_sync() {
+    local _dst=$1 _own _model _file _stick= _tmp
+    [ -f "$FILES/learned_backup" ] || return 0      # learning is off, or GPM isn't up yet
+    [ -e "$FILES/learned_restore" ] && return 0     # GPM hasn't answered yet
+    read_learned "$FILES/learned_backup" || return 0
+    _own=$T
+    value_of "$_own" model
+    _model=$V
+    case "$_model" in ''|*[!A-Za-z0-9]*) return 0 ;; esac
+    _file="$_dst/learned-$_model.txt"
+    if [ -f "$_file" ]; then
+        cmp "$FILES/learned_backup" "$_file" >/dev/null 2>&1 && return 0
+        read_learned "$_file"
+        case $? in
+            0) _stick=$T ;;
+            1) return 0 ;;      # the drive is going, or bad
+            *) ;;               # not a backup: replaced below
+        esac
+        if [ -n "$_stick" ] && [ "$_stick" != "$OFFERED" ] && has_more_values "$_stick" "$_own"; then
+            if offer_learned "$_stick"; then
+                log "learned values: $_file handed to the Android Auto app"
+            else
+                log "learned values: can't hand over $_file"
+            fi
+            return 0
+        fi
+    fi
+    # nothing learned yet: nothing to back up
+    has_more_values "$_own" "" || return 0
+    _tmp="$_dst/.learned-$_model.txt.tmp"
+    rm -f "$_tmp" 2>/dev/null
+    if cp "$FILES/learned_backup" "$_tmp" 2>/dev/null && cmp "$FILES/learned_backup" "$_tmp" >/dev/null 2>&1; then
+        if [ -n "$_stick" ] && worth_keeping "$_stick" "$_own"; then
+            mv "$_file" "$_dst/learned-$_model-previous.txt" 2>/dev/null && log "learned values: the drive's older backup kept as learned-$_model-previous.txt"
+        else
+            _stick=
+        fi
+        # the older backup is still there under its own name: it couldn't be put aside
+        if { [ -z "$_stick" ] || [ ! -e "$_file" ]; } && mv "$_tmp" "$_file" 2>/dev/null; then
+            sync
+            log "learned values backed up to $_file"
+            return 0
+        fi
+    fi
+    rm -f "$_tmp" 2>/dev/null
+    log "learned values: backup to $_dst failed"
+}
+
 # ---- "USB drive only": the rows from the system log to the drive ----
 
 # The owner's saved settings (only what they changed): USB only is on when
@@ -286,6 +440,10 @@ ${1#H }"
             HDR_TEXT=$HB_TEXT
             # once a minute: what's written so far is on the drive
             [ -z "$CUR_FILE" ] || sync
+            learned_result
+            for _id in $(folders); do
+                learned_sync "$_id"
+            done
             ;;
         "R "*)
             _rest=${1#R }
@@ -311,10 +469,12 @@ if usb_only; then
 fi
 while true; do
     _have=" "
+    learned_result
     for _f in $(folders); do
         _d=${_f%/*}
         _have="$_have$_d "
         offload_to "$_d"
+        learned_sync "$_f"
         announce "$_d"
     done
     for _d in $ANNOUNCED; do
