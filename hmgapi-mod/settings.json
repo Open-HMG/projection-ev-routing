@@ -15,7 +15,7 @@
       "default": true,
       "title": "Maps' battery % matches the car's",
       "apply": "restart",
-      "description": "Sends Maps how the car's battery % relates to the battery's energy (Android Auto sensor 26), so the percentages Maps shows (now, on arrival, at charging stops) match the dash. On E-GMP the energy runs out at about 2% on the dash, so without it Maps reads up to 2 points low near empty. Needs the energy model on and a library build whose recipe takes sensor 26 (Ioniq 5 and EV6 US 260507, EV6 Canada 260206; Ioniq 6 US 260903 and Canada 260206, not yet checked on one)."
+      "description": "Sends Maps how the car's battery % relates to the battery's energy (Android Auto sensor 26), so the percentages Maps shows (now, on arrival, at charging stops) match the dash. On E-GMP the two differ, so without it Maps reads up to 2 points low. Needs the energy model on and a library build whose recipe takes sensor 26 (Ioniq 5 and EV6 US 260507, EV6 Canada 260206; Ioniq 6 US 260903 and Canada 260206, not yet checked on one)."
     },
     {
       "key": "arrival_charger_pct",

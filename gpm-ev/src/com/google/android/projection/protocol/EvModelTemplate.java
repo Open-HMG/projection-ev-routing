@@ -31,8 +31,10 @@ final class EvModelTemplate {
     static final float DL_SPIN_W = 300.0f;
     static final float DL_SPIN_W_PER_MPS = 40.0f;
     static final float DL_FRACTION = 0.06f;
-    // display SOC (%) at which the BMS energy reaches 0
+    // display SOC (%) where the line energy vs display SOC would reach 0;
+    // the offset fades to 0 below ENERGY_ZERO_RAMP_PCT (energy, % of capacity)
     static final float ENERGY_ZERO_PCT = 2.3f;
+    static final float ENERGY_ZERO_RAMP_PCT = 20.0f;
     // extra road load A vs outside temp (C), linear between, clamped
     static final float[] COLD_TEMPS_C = {10.0f, -6.7f, -24.4f, -35.0f};
     static final float[] COLD_DELTA_A_N = {0.0f, 156.0f, 483.0f, 679.0f};

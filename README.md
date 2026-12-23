@@ -52,7 +52,7 @@ This fork runs it as a mod for [HMG-API](https://github.com/VysseCodes/HMG-API),
 
 - **EV routing:** the head unit sends Maps a vehicle energy model with the battery's live energy, so Maps plans stops and shows arrival %.
 - **Real capacity:** usable capacity is learned from the BMS, not assumed from the new-car 77.4 kWh.
-- **Maps' battery % matches the dash:** the head unit also tells Maps how the car's battery % relates to the battery's energy (Android Auto sensor 26). On E-GMP the energy runs out at about 2 % on the dash, so without it the percentages Maps shows (now, on arrival, at charging stops) read up to 2 points low near empty. US 260507 library build (Ioniq 5 and EV6) for now.
+- **Maps' battery % matches the dash:** the head unit also tells Maps how the car's battery % relates to the battery's energy (Android Auto sensor 26). On E-GMP the two differ, so without it the percentages Maps shows (now, on arrival, at charging stops) read up to 2 points low. US 260507 library build (Ioniq 5 and EV6) for now.
 - **Arrival targets (optional):** settings for the battery % Maps plans to arrive with at charging stops and at the destination, sent in the same sensor 26. Off (0) by default, so Maps keeps your own settings.
 - **Cold weather:** live outside temperature raises heating and rolling losses in the model.
 - **Charge times:** calibrated on real DC sessions and the car's own estimate, including the slow last 10–20 %.

@@ -16,9 +16,9 @@ package com.google.android.projection.protocol;
  * 1. Found on a US Ioniq 5 (2026-11-10): a curve adding 20 points showed in Maps that
  * way, and not as field 25 or as an unwrapped field 26.
  *
- * On E-GMP the BMS energy reaches 0 near display SOC 2 %, so Maps' own percent
- * (energy / capacity) reads a little under the car's, most near empty. The curve puts
- * raw 0 at shown ZERO_PCT and passes through the car's current (raw, display) pair.
+ * On E-GMP Maps' own percent (energy / capacity) reads up to 2 points under the car's.
+ * The curve adds that offset (ZERO_PCT, fading to 0 near empty, where the two meet) and
+ * passes through the car's current (raw, display) pair.
  */
 final class SocCurve {
     /** the SensorBatch field (and sensor type the library must accept) */
@@ -29,18 +29,23 @@ final class SocCurve {
     private SocCurve() {
     }
 
-    /** shown % for each RAW_POINTS entry: through (0, ZERO_PCT) and (rawNow, shownNow), clamped, not falling */
+    /** display % over the energy's own %: ZERO_PCT, fading to 0 below ENERGY_ZERO_RAMP_PCT */
+    static float offset(float raw) {
+        return ZERO_PCT * Math.min(1f, raw / EvModelTemplate.ENERGY_ZERO_RAMP_PCT);
+    }
+
+    /** shown % for each RAW_POINTS entry: offset + a line through (rawNow, shownNow), clamped, not falling */
     static float[] shown(float rawNow, float shownNow) {
         float slope;
         if (rawNow >= 5f && rawNow <= 100f && shownNow > ZERO_PCT && shownNow <= 100f) {
-            slope = (shownNow - ZERO_PCT) / rawNow;
+            slope = (shownNow - offset(rawNow)) / rawNow;
         } else {
             slope = (100f - ZERO_PCT) / 100f;
         }
         float[] out = new float[RAW_POINTS.length];
         float last = 0f;
         for (int i = 0; i < RAW_POINTS.length; i++) {
-            float y = ZERO_PCT + slope * RAW_POINTS[i];
+            float y = offset(RAW_POINTS[i]) + slope * RAW_POINTS[i];
             y = Math.max(last, Math.min(100f, Math.max(0f, y)));
             out[i] = y;
             last = y;
