@@ -11,8 +11,9 @@ import android.util.Log;
  * library already accepts (1..21), so this needs no library patch.
  *
  * Every PERIOD_MS while a session runs: the displayed state of charge (HEV
- * DISPLAY_SOC, 0.5% steps), the range the cluster shows (the navigation battery
- * packet's DTE, km) and the odometer (HEV ODOMETER, 0.1 km). A value that can't be
+ * DISPLAY_SOC, 0.5% steps), the range the cluster shows (EvCar.rangeKm: the navigation
+ * battery packet's DTE, km, or HEV ADDED_DIST_DATC_OFF below CAN database generation 2)
+ * and the odometer (HEV ODOMETER, 0.1 km). A value that can't be
  * read isn't sent; a fuel report waits for the state of charge.
  */
 final class LiveData {
@@ -83,7 +84,7 @@ final class LiveData {
         while (true) {
             try {
                 EvCar.pollNav();
-                int soc = EvCar.hev(HEV_DISPLAY_SOC, MAX_AGE_MS), dte = EvCar.dteRaw();
+                int soc = EvCar.hev(HEV_DISPLAY_SOC, MAX_AGE_MS), dte = EvCar.rangeKm(MAX_AGE_MS);
                 int odo = EvCar.hev(HEV_ODOMETER, MAX_AGE_MS);
                 synchronized (LOCK) {
                     // Sends hold LOCK, so stop() (also from SensorSource.shutdown) waits for

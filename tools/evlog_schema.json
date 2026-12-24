@@ -366,6 +366,31 @@
       "desc": "Maps' planned charging time at that stop, s"
     },
     {
+      "name": "pwr_motor_raw",
+      "type": "int",
+      "desc": "driving power for the stock consumption screen (HEV MOTER_PWR_AVN), raw"
+    },
+    {
+      "name": "pwr_compressor_raw",
+      "type": "int",
+      "desc": "electric A/C compressor power (HEV PWR_E_COMPRESSOR), raw"
+    },
+    {
+      "name": "pwr_other_ecu_raw",
+      "type": "int",
+      "desc": "electronics power (HEV PWR_OTHER_ECU), raw"
+    },
+    {
+      "name": "batt_comp_pwr_raw",
+      "type": "int",
+      "desc": "A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw"
+    },
+    {
+      "name": "can_db_gen",
+      "type": "int",
+      "desc": "the car's CAN database generation (HMG-API framework.HevService.canDbGeneration): 2 on E-GMP, below 2 the older signals; blank while not known"
+    },
+    {
       "name": "pack_max_c",
       "type": "number",
       "desc": "highest battery module temperature, \u00b0C"

@@ -39,6 +39,19 @@ public class RoadLearnTest {
     /** Drive km at kph; returns the row time after it. */
     static long drive(long t, double[] state, float km, float kph, float trueScale, int hvacRaw,
             boolean chargingHalfway) {
+        return drive(t, state, km, kph, trueScale, hvacRaw, chargingHalfway, hvacRaw);
+    }
+
+    /** As drive(), the log's climate column (0x4f) reading hvacLogged */
+    static long drive(long t, double[] state, float km, float kph, float trueScale, int hvacRaw,
+            boolean chargingHalfway, int hvacLogged) {
+        return driveW(t, state, km, kph, trueScale, hvacRaw, chargingHalfway,
+                RoadLearn.climateW(false, hvacLogged, -1, -1));
+    }
+
+    /** As drive(), with the climate EvDriveLog hands RoadLearn (W, NaN unknown) */
+    static long driveW(long t, double[] state, float km, float kph, float trueScale, int hvacRaw,
+            boolean chargingHalfway, float climateLogged) {
         double dt = 5;
         double stepKm = kph / 3.6 * dt / 1000;
         int rows = (int) Math.ceil(km / stepKm);
@@ -47,7 +60,7 @@ public class RoadLearnTest {
             state[0] -= rowWh(kph, trueScale, hvacRaw, dt);   // energy Wh
             state[1] += stepKm;                               // odometer km
             boolean chg = chargingHalfway && i == rows / 2;
-            RoadLearn.row(t, (int) Math.round(state[0]), (float) state[1], kph, 20f, hvacRaw, chg, A, C);
+            RoadLearn.row(t, (int) Math.round(state[0]), (float) state[1], kph, 20f, climateLogged, chg, A, C);
         }
         return t;
     }
@@ -67,6 +80,45 @@ public class RoadLearnTest {
         s = new double[] {60000, 0};
         drive(0, s, 102f, 110f, 0.85f, 150, false);
         check(Math.abs(RoadLearn.scale() - want) < 0.01f, "3 kW of climate doesn't move it: " + RoadLearn.scale());
+
+        // climate power not sent (0xffff, the Creta): none, not 65535 x 20 W
+        RoadLearn.resetForTest();
+        s = new double[] {60000, 0};
+        drive(0, s, 102f, 110f, 0.85f, 0, false, RoadLearn.INVALID16);
+        check(Math.abs(RoadLearn.scale() - want) < 0.01f, "climate not sent (0xffff) counts as none: " + RoadLearn.scale());
+
+        // below CAN database generation 2 (the Creta) no 0x4f: the consumption screen's climate
+        // (0x2a, 10 W steps) is taken out instead. 960 W is the Creta's compressor at LO with
+        // fan 9 (raw 96, the screen's Climate 0.96 kW).
+        CanDb.set(1);
+        boolean screen = CanDb.older();
+        check(screen, "generation 1 reads the consumption screen");
+        CanDb.set(2);
+        check(!CanDb.older(), "generation 2 (E-GMP) doesn't");
+        CanDb.set(CanDb.UNKNOWN);
+        check(!CanDb.older(), "nor does a generation not known");
+        RoadLearn.resetForTest();
+        s = new double[] {60000, 0};
+        driveW(0, s, 102f, 110f, 0.85f, 48, false, RoadLearn.climateW(screen, RoadLearn.INVALID16, 96, 0));
+        check(Math.abs(RoadLearn.scale() - want) < 0.01f, "Creta: 960 W of A/C (0x2a 96) doesn't move it: " + RoadLearn.scale());
+        RoadLearn.resetForTest();
+        s = new double[] {60000, 0};
+        driveW(0, s, 102f, 110f, 0.85f, 48, false, RoadLearn.climateW(screen, RoadLearn.INVALID16, RoadLearn.INVALID16, 0));
+        float unseen = RoadLearn.scale();
+        check(unseen > want + 0.01f, "Creta, compressor not read: the A/C is learned as road load: " + unseen + " > " + want);
+        RoadLearn.resetForTest();
+
+        // which climate each car gives RoadLearn
+        check(RoadLearn.climateW(false, 25, -1, -1) == 500f, "E-GMP: 0x4f 25 = 500 W");
+        check(Float.isNaN(RoadLearn.climateW(false, RoadLearn.INVALID16, 96, 0)), "E-GMP: 0x4f not sent = unknown, 0x2a not used");
+        check(Float.isNaN(RoadLearn.climateW(false, -1, -1, -1)), "E-GMP: 0x4f unread = unknown");
+        check(RoadLearn.climateW(true, RoadLearn.INVALID16, 96, 0) == 960f, "screen: 0x2a 96 = 960 W");
+        check(RoadLearn.climateW(true, RoadLearn.INVALID16, 96, 6) == 720f, "screen: 4 units per 0x33 unit are the battery's cooling: 720 W");
+        check(RoadLearn.climateW(true, RoadLearn.INVALID16, 96, RoadLearn.INVALID8) == 960f, "screen: 0x33 not sent, nothing taken off");
+        check(RoadLearn.climateW(true, RoadLearn.INVALID16, 96, -1) == 960f, "screen: 0x33 unread, nothing taken off");
+        check(RoadLearn.climateW(true, RoadLearn.INVALID16, 2, 6) == 0f, "screen: never below 0");
+        check(Float.isNaN(RoadLearn.climateW(true, 25, -1, 0)), "screen: 0x2a unread = unknown, 0x4f not used");
+        check(Float.isNaN(RoadLearn.climateW(true, 25, RoadLearn.INVALID16, 0)), "screen: 0x2a not sent = unknown");
 
         // city speeds teach nothing
         RoadLearn.resetForTest();
@@ -163,6 +215,7 @@ public class RoadLearnTest {
             } finally {
                 r.close();
             }
+            boolean screen = screenLog(rows, col);
             int ci = EvModelSender.carIndex(product);
             float a = ci < 0 ? EvModelTemplate.ROAD_A_N : EvModelTemplate.CAR_ROAD_A_N[ci];
             float c = ci < 0 ? EvModelTemplate.ROAD_C_N : EvModelTemplate.CAR_ROAD_C_N[ci];
@@ -173,12 +226,40 @@ public class RoadLearnTest {
                 boolean chg = num(v, col, "chg_sts_raw", 0) >= 1 || num(v, col, "fast_charging_raw", 0) >= 1;
                 RoadLearn.row(t, (int) num(v, col, "energy_wh", -1), num(v, col, "odo_delta_km", Float.NaN),
                         num(v, col, "speed_avg_kph", Float.NaN), num(v, col, "out_temp_c", Float.NaN),
-                        (int) num(v, col, "hvac_raw", -1), chg, a, c);
+                        RoadLearn.climateW(screen, (int) num(v, col, "hvac_raw", -1),
+                                (int) num(v, col, "pwr_compressor_raw", -1), (int) num(v, col, "batt_comp_pwr_raw", -1)),
+                        chg, a, c);
             }
             base = last + 3600;   // files are separate drives
             System.out.println("  " + f.getName() + ": scale " + RoadLearn.scale() + " after "
                     + RoadLearn.samples() + " stretches");
         }
+    }
+
+    /**
+     * Whether a log's car reads the consumption screen's climate (CanDb.older): its can_db_gen
+     * column, or in a log from before that column, a compressor column with 0x4f never sent.
+     */
+    static boolean screenLog(List<String[]> rows, Map<String, Integer> col) {
+        if (col.containsKey("can_db_gen")) {
+            for (String[] v : rows) {
+                float g = num(v, col, "can_db_gen", -1);
+                if (g >= 0) {
+                    return g < CanDb.EGMP;
+                }
+            }
+            return false;
+        }
+        if (!col.containsKey("pwr_compressor_raw")) {
+            return false;
+        }
+        for (String[] v : rows) {
+            float h = num(v, col, "hvac_raw", -1);
+            if (h >= 0 && h < RoadLearn.INVALID16) {
+                return false;
+            }
+        }
+        return !rows.isEmpty();
     }
 
     static float num(String[] v, Map<String, Integer> col, String name, float unknown) {
