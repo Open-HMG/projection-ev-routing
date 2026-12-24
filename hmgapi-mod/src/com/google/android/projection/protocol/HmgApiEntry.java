@@ -227,9 +227,15 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
+    /**
+     * Preconditioning only on the E-GMP cars it was made and checked for: on the 400 V EVs the
+     * route data can reach this mod too (the relocatable route recipes), but nobody has checked
+     * what their battery conditioning does with these requests.
+     */
     static boolean precondOn() {
         ModContext m = sMod;
-        return m == null || (m.enabled() && m.settingBoolean("preconditioning", false));
+        return (m == null || (m.enabled() && m.settingBoolean("preconditioning", false)))
+                && egmp(EvDriveLog.prop("ro.build.product"));
     }
 
     static boolean batteryCurveOn() {
@@ -247,6 +253,31 @@ public final class HmgApiEntry extends ModEntry {
 
     /** AA's EvConnectorType for Tesla's NACS / SAE J3400 (open-android-auto; Maps' own enum agrees) */
     static final int NACS = 14;
+
+    /** AA's EvConnectorType: J1772 (Type 1), Mennekes (Type 2), CHAdeMO, CCS1, CCS2 */
+    static final int J1772 = 1, TYPE2 = 2, CHADEMO = 3, CCS1 = 4, CCS2 = 5;
+
+    /**
+     * The plugs Maps is told the car takes, for the ev_connectors setting: "auto" by the region
+     * in ro.build.product (its second field), or the owner's pick. "auto" on a region not
+     * listed here: mod.json's pair (CCS1 and J1772), as before.
+     */
+    static int[] connectors(String setting, String product, int[] fromModJson) {
+        if ("ccs1".equals(setting)) return new int[] { CCS1, J1772 };
+        if ("ccs2".equals(setting)) return new int[] { CCS2, TYPE2 };
+        if ("chademo".equals(setting)) return new int[] { CHADEMO, J1772 };
+        String region = "";
+        if (product != null) {
+            String[] f = product.split("\\.");
+            if (f.length > 1) region = f[1];
+        }
+        switch (region) {
+            case "JPN": return new int[] { CHADEMO, J1772 };
+            case "IND": case "BRA": case "SGP": case "IDN": case "MES": case "AUS": case "EUR":
+                return new int[] { CCS2, TYPE2 };
+            default: return fromModJson;   // USA, CAN, KOR (CCS1 and J1772), and any other
+        }
+    }
 
     static int[] withConnector(int[] in, int c) {
         for (int x : in) if (x == c) return in;
@@ -416,6 +447,12 @@ public final class HmgApiEntry extends ModEntry {
             @Override
             protected void beforeHookedMethod(Param p) {
                 try {
+                    // the car's plugs (HMG-API set mod.json's just before this hook), whether or
+                    // not the energy model runs: Maps filters charging stations by them
+                    if (p.args.length > 5 && p.args[5] instanceof int[]) {
+                        p.args[5] = connectors(mod.settingString("ev_connectors", "auto"),
+                                EvDriveLog.prop("ro.build.product"), (int[]) p.args[5]);
+                    }
                     sEvFits = evFits(mod);
                     if (sEvFits && modelOn() && p.args[2] instanceof int[] && NativeCheck.patched()) {
                         p.args[2] = withSensor((int[]) p.args[2], SENSOR_EV_MODEL);

@@ -32,12 +32,26 @@
       "description": "Google Maps plans the trip so the car reaches the destination with this battery % (1-100). 0 (the default) leaves Maps' own setting. Same needs as the setting above."
     },
     {
+      "key": "ev_connectors",
+      "type": "choice",
+      "default": "auto",
+      "title": "Charging plugs",
+      "apply": "restart",
+      "description": "The plugs Google Maps is told the car takes, which it uses to pick charging stations. Automatic goes by the car's region: CCS2 and Type 2 in India, Brazil, Southeast Asia, the Middle East, Australia and Europe; CHAdeMO and Type 1 in Japan; CCS1 and J1772 everywhere else (the USA, Canada, Korea). Choose a pair only when Automatic is wrong for your car.",
+      "options": [
+        { "value": "auto", "title": "Automatic (by region)" },
+        { "value": "ccs1", "title": "CCS1 and J1772" },
+        { "value": "ccs2", "title": "CCS2 and Type 2" },
+        { "value": "chademo", "title": "CHAdeMO and Type 1" }
+      ]
+    },
+    {
       "key": "ev_connector_nacs",
       "type": "toggle",
       "default": false,
       "title": "I carry a NACS (Tesla) adapter",
       "apply": "restart",
-      "description": "Tells Maps the car can also use NACS (Tesla Supercharger) plugs, besides CCS1 and J1772, so its charging stops can include Superchargers that take adapters. Needs a library build whose patch takes it (Ioniq 5 and EV6 US 260507). Not yet checked on a car: see Maps' Compatible plugs screen."
+      "description": "Tells Maps the car can also use NACS (Tesla Supercharger) plugs, besides its other plugs (Charging plugs, above), so its charging stops can include Superchargers that take adapters. Needs a library build whose patch takes it (Ioniq 5 and EV6 US 260507). Not yet checked on a car: see Maps' Compatible plugs screen."
     },
     {
       "key": "winter_model",
@@ -61,7 +75,7 @@
       "default": true,
       "title": "Precondition the battery on the way to a DC fast charger",
       "apply": "restart",
-      "description": "When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
+      "description": "E-GMP cars only (Ioniq 5, EV6, Ioniq 6): on the others it stays off. When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
     },
     {
       "key": "precond_min_kw",

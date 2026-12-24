@@ -28,11 +28,18 @@
   "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing", "wireless-carplay-aa <2.1.0"],
   "replaces": ["egmp-carplay-ev-routing <1.0.0"],
   "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model", "hmgapi.egmp-carplay-ev-routing", "carplay.ev-routing"],
-  "system": {
-    "model": ["NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV",
-              "OSEV", "SG2EV", "SG225EV", "DE20EV", "DE22EV", "DEEVPBV", "SK3EV", "SK3EV21", "SK3EV22", "AEPEEV",
-              "SU2IEV"]
-  },
+  "system": [
+    {
+      "model": ["NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV",
+                "OSEV", "SG2EV", "SG225EV", "DE20EV", "DE22EV", "DEEVPBV", "SK3EV", "SK3EV21", "SK3EV22", "AEPEEV",
+                "SU2IEV"]
+    },
+    { "product": ["OSPEEV.USA.", "OSPEEV.CAN.", "OSPEEV23.USA.", "OSPEEV23.CAN.", "SK3EVPE.USA.", "SK3EVPE.CAN."], "firmware": "260903" },
+    { "product": ["OSPEEV.BRA."], "firmware": "260415" },
+    { "product": ["AX1EV.JPN."], "firmware": "260729" },
+    { "product": ["AX1EV.KOR.", "AX1EVKEV.KOR.", "HREV22.KOR.", "HREV24.KOR.", "HREV26.KOR.",
+                  "PUEV22.KOR.", "PUEV24.KOR.", "PUEV26.KOR.", "TAMEV.KOR."], "firmware": "260902" }
+  ],
   "parts": [
     {"id": "carplay", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV", "CVEV", "CEEV"]}},
     {"id": "neev23", "when": "settings.carplay_ev", "system": {"model": ["NEEV23"]}},
