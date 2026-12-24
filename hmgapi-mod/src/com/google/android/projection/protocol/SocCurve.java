@@ -19,8 +19,7 @@ package com.google.android.projection.protocol;
  * On E-GMP Maps' own percent (energy / capacity) reads up to 2 points under the car's.
  * The curve adds that offset (ZERO_PCT, fading to 0 near empty) and passes through the car's
  * current (raw, display) pair. Below 20 % that pair sets only the offset down there, not the
- * slope of the whole curve: how the offset fades differs by car (an Ioniq 6's is about 1 at
- * 8 %, an EV6's still 2.3), and stretched to 100 % a point of it is ten.
+ * slope of the whole curve: stretched to 100 %, an offset 0.3 points out at 8 % is 3.
  */
 final class SocCurve {
     /** the SensorBatch field (and sensor type the library must accept) */

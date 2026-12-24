@@ -260,8 +260,10 @@ Field 26 is what Open Android Auto calls `RAW_EV_TRIP_SETTINGS {1: bytes}`; the 
 - With the fixed offset Maps showed that car about 2 points high below 5 %: 5 % on the dash as 6.7 %, 3 % as 5.0 %, and never under 2.3 %. An arrival under 5 % planned from any SOC read as high.
 - The offset now fades to 0 between raw 20 % (`ENERGY_ZERO_RAMP_PCT`) and 0. On that car's two weeks of logs Maps' % is then within 0.4 points of the dash from 0.5 to 5 %. Above raw 20 % the current % and capacity learning are unchanged.
 - Without an energy reading, the energy sent is worked out from the SOC on the same line (`EvModelSender.rawPct`); it was SOC × capacity, which the curve then raised again.
-- Cars differ in how the offset fades: at 8 % on the dash the Ioniq 6's is about 1 point, while the EV6's fit still has 2.3 at 7 %. So a reading below raw 20 % only sets the offset down there. Taking the whole line's slope from it made a planned 80 % read as 99.5 % on the EV6 line at 8 % on the dash (`SocCurveTest`, `ev6Low`).
-- One car only: no EV6 or Ioniq 5 log goes below 7 %.
+- A 2023 EV6 (issue #45, 100 to 8.5 %) fades the same way: the offset is 2.1 at 30 % on the dash, 1.3 at 15 % and 0.8 at 8.5 %. A straight fit over its whole range still gives 2.3, so that number says nothing about the low end.
+- What a planned 80 % after a charge shows, from any reading of that EV6 between 8.5 and 30 % on the dash: with the fixed offset 65 to 80 %, now 78 to 80 %.
+- Below raw 20 % the car's reading only sets the offset down there, not the slope of the whole line: stretched to 100 %, an offset 0.3 points out at 8 % is 3. This also covers a car that would stay on the straight line all the way down (`SocCurveTest`, `straight`).
+- Two cars, and only the Ioniq 6 below 8.5 %. No Ioniq 5 log goes below 7 %.
 
 ## Field findings (2026-11-17, a 2022 EV6's logs)
 
