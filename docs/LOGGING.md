@@ -147,6 +147,11 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `nav_charger_dep_wh` | number | Maps' planned battery energy on leaving the tracked charging stop, Wh |
 | `nav_charger_chg_s` | number | Maps' planned charging time at that stop, s |
 | `precond_wait` | string | why preconditioning is waiting (states WAITING, HANDS_OFF, ERROR), empty otherwise; see below |
+| `pwr_motor_raw` | int | driving power for the stock consumption screen (HEV MOTER_PWR_AVN), raw |
+| `pwr_compressor_raw` | int | electric A/C compressor power (HEV PWR_E_COMPRESSOR), raw |
+| `pwr_other_ecu_raw` | int | electronics power (HEV PWR_OTHER_ECU), raw |
+| `batt_comp_pwr_raw` | int | A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw |
+| `can_db_gen` | int | the car's CAN database generation (HMG-API's `framework.HevService.canDbGeneration`): 2 on E-GMP; below 2 the car sends the four above and not `hvac_raw`. Blank while not known (an HMG-API map without the point, the NEMESIS build) |
 
 `precond_wait` is the check that held back the last start attempt (`PrecondCore.tryStart`):
 
