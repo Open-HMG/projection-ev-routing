@@ -7,12 +7,13 @@
 set -e
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
-F=$T/files D=$T/usb0/egmp-aa-ev-logs
+F=$T/files D=$T/usb0/egmp-aa-ev-logs D2=$T/usb1/egmp-aa-ev-logs
 B=$D/learned-NEEV.txt
 mkdir -p "$T/bin" "$F/evlog" "$D"
 cat > "$T/bin/hmgapid" <<SH
 #!/bin/sh
 [ "\$1" = usb ] && [ -d "$D" ] && echo "$D"
+[ "\$1" = usb ] && [ -d "$D2" ] && echo "$D2"
 [ "\$1" = setting-get ] && cat "$T/settings" 2>/dev/null
 exit 0
 SH
@@ -87,6 +88,34 @@ echo "2.2 2" > "$F/road_scale"; gpm; pass
 check "more learned: only the current backup changes" 'grep -q "^road_scale=2.2 2$" "$B" && cmp -s "$T/good" "$D/learned-NEEV-previous.txt"'
 sed 's/v1$/v2/' "$T/good" > "$B"; gpm; pass
 check "a later version's backup is kept too" 'grep -q "v2$" "$D/learned-NEEV-previous.txt" && cmp -s "$F/learned_backup" "$B"'
+
+# ---- reset twice: the best backup stays the one put aside
+clear_drive; cp "$T/good" "$B"; wipe; learned "3.3 3"; gpm; pass
+wipe; learned "1.1 1"; gpm; pass
+check "a second reset: the backup put aside is still the one learned from the most" 'grep -q "^road_scale=1.1 1$" "$B" && cmp -s "$T/good" "$D/learned-NEEV-previous.txt"'
+
+# ---- two drives
+clear_drive; mkdir -p "$D2"; wipe; learned "5.5 5"; rm "$F/charge_curve"; gpm; cp "$F/learned_backup" "$B"
+cp "$T/good" "$D2/learned-NEEV.txt"; wipe; : > "$T/toasts"; gpm; pass
+check "two drives: the backup learned from more is handed over, whichever drive is first" 'cmp -s "$T/good" "$F/learned_restore"'
+gpm; pass
+check "... and restored" 'same && [ "$(restored)" = 1 ]'
+clear_drive; cp "$T/good" "$B"; wipe; learned "5.5 5"; rm "$F/charge_curve"; gpm; cp "$F/learned_backup" "$D2/learned-NEEV.txt"; wipe; gpm; pass
+check "... the other way round too" 'cmp -s "$T/good" "$F/learned_restore"'
+gpm; pass
+# the better one refused (damaged): the other drive's still gets its turn
+sed 's/^road_scale=18.42/road_scale=17.42/' "$T/good" > "$B"
+wipe; learned "5.5 5"; rm "$F/charge_curve"; gpm; cp "$F/learned_backup" "$D2/learned-NEEV.txt"; wipe; gpm
+echo 0 > "$T/n"
+cat > "$T/bin/sleep" <<SH
+#!/bin/sh
+cd "$PWD" && java -cp "$CP" com.google.android.projection.protocol.LearnedBackupTest gpm "$F" NEEV on >> "$T/gpm" 2>&1
+SH
+chmod 755 "$T/bin/sleep"
+PATH="$T/bin:$PATH" EVLOG_SRC="$F/evlog" EVLOG_POLL_S=0 EVLOG_PASSES=4 ${UNIT_SH:-sh} hmgapi-mod/scripts/offload.sh >> "$T/out" 2>&1
+rm "$T/bin/sleep" "$T/n"
+check "... a damaged one isn't tried for ever: the other drive's is restored" 'grep -q "^5.5 5" "$F/road_scale"'
+rm -rf "${T:?}/usb1"; : > "$T/toasts"; echo "AA EV: what the mod had learned about this car was restored" > "$T/toasts"; echo "AA EV: what the mod had learned about this car was restored" >> "$T/toasts"
 
 # ---- learning off
 clear_drive; wipe; learned; gpm; pass; cp "$B" "$T/before"

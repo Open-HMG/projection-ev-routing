@@ -272,6 +272,18 @@ learned_result() {
     esac
 }
 
+# another drive than folder $1 has a backup (file name $2) learned from more than the text $3,
+# with a value the car ($4) lacks: that one goes first
+better_elsewhere() {
+    local _o
+    for _o in $(folders); do
+        [ "$_o" != "$1" ] && [ -f "$_o/$2" ] && read_learned "$_o/$2" || continue
+        [ "$T" != "$OFFERED" ] && has_more_values "$T" "$4" || continue
+        worth_keeping "$T" "$3" && ! worth_keeping "$3" "$T" && return 0
+    done
+    return 1
+}
+
 # The backup in the drive's folder $1: hand it to GPM, or bring it up to date.
 learned_sync() {
     local _dst=$1 _own _model _file _stick= _tmp
@@ -292,6 +304,7 @@ learned_sync() {
             *) ;;               # not a backup: replaced below
         esac
         if [ -n "$_stick" ] && [ "$_stick" != "$OFFERED" ] && has_more_values "$_stick" "$_own"; then
+            better_elsewhere "$_dst" "learned-$_model.txt" "$_stick" "$_own" && return 0
             if offer_learned "$_stick"; then
                 log "learned values: $_file handed to the Android Auto app"
             else
@@ -305,7 +318,8 @@ learned_sync() {
     _tmp="$_dst/.learned-$_model.txt.tmp"
     rm -f "$_tmp" 2>/dev/null
     if cp "$FILES/learned_backup" "$_tmp" 2>/dev/null && cmp "$FILES/learned_backup" "$_tmp" >/dev/null 2>&1; then
-        if [ -n "$_stick" ] && worth_keeping "$_stick" "$_own"; then
+        # put aside only a backup learned from more than the car has, and than the one put aside before
+        if [ -n "$_stick" ] && worth_keeping "$_stick" "$_own" && { ! read_learned "$_dst/learned-$_model-previous.txt" || worth_keeping "$_stick" "$T"; }; then
             mv "$_file" "$_dst/learned-$_model-previous.txt" 2>/dev/null && log "learned values: the drive's older backup kept as learned-$_model-previous.txt"
         else
             _stick=

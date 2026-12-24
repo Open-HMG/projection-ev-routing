@@ -121,7 +121,8 @@ The mod keeps three things it learned about your car: the usable battery capacit
 - Only what the car hasn't learned yet is restored, each of the three on its own, and only from a backup of the same model. The capacity is usually learned again within seconds, so the car then keeps its own. After one 10 km highway stretch or one DC stop, the car keeps its own road load or charge curve too.
 - A damaged file, or one with a number out of range, isn't restored at all.
 - If you turned *Learn this car* off and it deleted something, that car doesn't restore a backup when you turn it on again. Only clearing the Android Auto app's data or a factory reset lifts that.
-- When the car has learned less than the backup on the drive, the drive's older file is kept as `learned-<model>-previous.txt` (one such file). The mod never reads that one. To use it after another reset, rename it to `learned-<model>.txt` first.
+- When the car has learned less than the backup on the drive, the drive's older file is kept as `learned-<model>-previous.txt` (one such file, the one learned from the most). The mod never reads that one. To use it after another reset, rename it to `learned-<model>.txt` first.
+- With two drives in, the backup learned from more is restored.
 - Two cars of the same model need a drive each: the file can't tell them apart.
 
 ## Docs
