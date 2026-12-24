@@ -357,6 +357,16 @@ public final class HmgApiEntry extends ModEntry {
             return;
         }
         sMod = mod;
+        CanDb.source(new CanDb.Source() {
+            @Override
+            public int read() {
+                try {
+                    return HmgCar.canDbGeneration();
+                } catch (Exception e) {
+                    return CanDb.UNKNOWN;
+                }
+            }
+        });
         Precond.configure(precondConfig(mod));
         if (!Points.complete("gpm")) {
             mod.error("GPM isn't fully mapped on this car: EV routing stays off", null);
@@ -387,7 +397,7 @@ public final class HmgApiEntry extends ModEntry {
             // another EV (mod.json "system"): E-GMP values to start from, learned faster
             RoadLearn.setPrior(RoadLearn.PRIOR_OTHER);
             ChargeLearn.setPrior(ChargeLearn.PRIOR_OTHER);
-            mod.log("not an E-GMP car (" + product + "): the energy model starts from E-GMP values and learns"
+            mod.log("not an E-GMP car (" + product + ", " + CanDb.describe() + "): the energy model starts from E-GMP values and learns"
                     + " this car as it drives (road load from " + RoadLearn.samples() + " highway stretches so far"
                     + (on("model_learning") ? "" : ", learning off") + "; capacity from charges above 60%; DC charge"
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
@@ -513,9 +523,12 @@ public final class HmgApiEntry extends ModEntry {
      * object in between, and a native crash there ends GPM and Android Auto with it.
      * Stopping takes the senders' locks, so a send under way finishes first.
      *
-     * HMG-API maps the class (gpm.sensor_source) but not this method. The class is a JNI
-     * class that keeps its method names, so shutdown() is found by name and shape; a
-     * "gpm.sensor_source.shutdown" point is used instead once a map has one.
+     * The class is a JNI class that keeps its method names, so shutdown() is found by name
+     * and shape in the class HMG-API maps (gpm.sensor_source). HMG-API 2.0 maps the method too
+     * (androidauto.SensorSource.shutdown), but not on every car (8 of 2.0's 54 maps list it as
+     * missing), and a point a mod declares that a car's map lacks turns all of the mod's hooks
+     * off there; an undeclared one can't be hooked (ModContext.hook refuses it). So the method
+     * is found by name on every car, until every map has the point and mod.json can declare it.
      */
     static void hookSensorShutdown(final ModContext mod, ClassLoader cl) {
         MethodHook stop = new MethodHook() {
@@ -530,10 +543,6 @@ public final class HmgApiEntry extends ModEntry {
             }
         };
         try {
-            if (Points.has("gpm.sensor_source.shutdown")) {
-                mod.hook(cl, "gpm.sensor_source.shutdown", stop);
-                return;
-            }
             Method m = sensorShutdown(Points.cls(cl, "gpm.sensor_source"));
             if (m == null) {
                 mod.error("no SensorSource.shutdown(): the senders stop at the session's end only", null);
