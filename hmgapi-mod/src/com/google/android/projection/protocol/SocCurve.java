@@ -17,8 +17,10 @@ package com.google.android.projection.protocol;
  * way, and not as field 25 or as an unwrapped field 26.
  *
  * On E-GMP Maps' own percent (energy / capacity) reads up to 2 points under the car's.
- * The curve adds that offset (ZERO_PCT, fading to 0 near empty, where the two meet) and
- * passes through the car's current (raw, display) pair.
+ * The curve adds that offset (ZERO_PCT, fading to 0 near empty) and passes through the car's
+ * current (raw, display) pair. Below 20 % that pair sets only the offset down there, not the
+ * slope of the whole curve: how the offset fades differs by car (an Ioniq 6's is about 1 at
+ * 8 %, an EV6's still 2.3), and stretched to 100 % a point of it is ten.
  */
 final class SocCurve {
     /** the SensorBatch field (and sensor type the library must accept) */
@@ -34,23 +36,44 @@ final class SocCurve {
         return ZERO_PCT * Math.min(1f, raw / EvModelTemplate.ENERGY_ZERO_RAMP_PCT);
     }
 
-    /** shown % for each RAW_POINTS entry: offset + a line through (rawNow, shownNow), clamped, not falling */
-    static float[] shown(float rawNow, float shownNow) {
-        float slope;
-        if (rawNow >= 5f && rawNow <= 100f && shownNow > ZERO_PCT && shownNow <= 100f) {
-            slope = (shownNow - offset(rawNow)) / rawNow;
-        } else {
-            slope = (100f - ZERO_PCT) / 100f;
+    /** below this energy % the current pair sets the offset near empty, from there up the slope */
+    static final float LOW_RAW = EvModelTemplate.ENERGY_ZERO_RAMP_PCT;
+    /** under this energy % (and with a display % that can't be right) the pair isn't used */
+    static final float MIN_RAW = 0.5f;
+
+    /**
+     * The curve's points {raw %, shown %}: offset + a line through (rawNow, shownNow), clamped,
+     * not falling. Below LOW_RAW the line keeps its default slope; the RAW_POINTS entry nearest
+     * to rawNow moves there, and the offset goes from 0 at empty through the car's own now to
+     * ZERO_PCT at the first point from LOW_RAW up.
+     */
+    static float[][] points(float rawNow, float shownNow) {
+        float[] x = RAW_POINTS.clone(), y = new float[x.length];
+        float slope = (100f - ZERO_PCT) / 100f, offNow = 0f;
+        boolean low = false;
+        if (rawNow >= LOW_RAW && rawNow <= 100f && shownNow > ZERO_PCT && shownNow <= 100f) {
+            slope = (shownNow - ZERO_PCT) / rawNow;
+        } else if (rawNow >= MIN_RAW && rawNow < LOW_RAW && shownNow <= 100f
+                && (shownNow > 0f || shownNow == 0f && rawNow < 1f)) {   // 0 % on the dash: the energy sent is never quite 0
+            low = true;
+            offNow = shownNow - slope * rawNow;
+            int near = 0;
+            for (int i = 1; i < x.length; i++) {
+                if (Math.abs(x[i] - rawNow) < Math.abs(x[near] - rawNow)) near = i;
+            }
+            x[near] = rawNow;
         }
-        float[] out = new float[RAW_POINTS.length];
+        float full = LOW_RAW;   // the first point past the car's own from which the offset is whole
+        for (int i = x.length - 1; low && i >= 0 && x[i] >= LOW_RAW; i--) full = x[i];
         float last = 0f;
-        for (int i = 0; i < RAW_POINTS.length; i++) {
-            float y = offset(RAW_POINTS[i]) + slope * RAW_POINTS[i];
-            y = Math.max(last, Math.min(100f, Math.max(0f, y)));
-            out[i] = y;
-            last = y;
+        for (int i = 0; i < x.length; i++) {
+            float off = !low ? offset(x[i])
+                    : x[i] <= rawNow ? offNow * x[i] / rawNow
+                    : x[i] >= full ? ZERO_PCT
+                    : offNow + (ZERO_PCT - offNow) * (x[i] - rawNow) / (full - rawNow);
+            last = y[i] = Math.max(last, Math.min(100f, Math.max(0f, off + slope * x[i])));
         }
-        return out;
+        return new float[][] {x, y};
     }
 
     /** the whole 0x8003 message: SensorBatch {26: {1: cdpz}}, the curve only */
@@ -84,11 +107,11 @@ final class SocCurve {
             cdqu.tag(2, 0).varint(destPct);
         }
         if (curve) {
-            float[] y = shown(rawNow, shownNow);
-            for (int i = 0; i < RAW_POINTS.length; i++) {
+            float[][] p = points(rawNow, shownNow);
+            for (int i = 0; i < p[0].length; i++) {
                 Buf pt = new Buf();
-                pt.tag(3, 5).fixed32(Float.floatToIntBits(RAW_POINTS[i]));
-                pt.tag(4, 5).fixed32(Float.floatToIntBits(y[i]));
+                pt.tag(3, 5).fixed32(Float.floatToIntBits(p[0][i]));
+                pt.tag(4, 5).fixed32(Float.floatToIntBits(p[1][i]));
                 cdqu.tag(4, 2).bytes(pt.toBytes());
             }
         }
