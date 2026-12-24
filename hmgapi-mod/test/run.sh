@@ -29,9 +29,10 @@ PKG=com/google/android/projection/protocol
 OUT=build/hmgapi-test
 rm -rf "$OUT" && mkdir -p "$OUT/classes"
 
-# the shim's Log/SystemClock first, then the mod's classes over the shared ones
+# the shim's Log/SystemClock/Binder/Parcel first, then the mod's classes over the shared ones
 javac -nowarn -d "$OUT/classes" -cp "$ANDROID_JAR:$RT:$CLIENT" \
     gpm-ev/test/shim/android/util/Log.java gpm-ev/test/shim/android/os/SystemClock.java \
+    hmgapi-mod/test/shim/android/os/Binder.java hmgapi-mod/test/shim/android/os/Parcel.java \
     gpm-ev/src/$PKG/NavProto.java gpm-ev/src/$PKG/PrecondCore.java gpm-ev/src/$PKG/EvRowAgg.java \
     gpm-ev/src/$PKG/EvLogger.java gpm-ev/src/$PKG/EvModelTemplate.java gpm-ev/src/$PKG/EvDriveLog.java gpm-ev/src/$PKG/EvUsbFeed.java gpm-ev/src/$PKG/RoadLearn.java \
     gpm-ev/src/$PKG/ChargeLearn.java gpm-ev/src/$PKG/ChargeCurve.java \
