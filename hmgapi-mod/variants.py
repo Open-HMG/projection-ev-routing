@@ -40,6 +40,11 @@ def standalone(mod, settings):
     mod.pop("requires", None)
     # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x
     mod["hmgapi"] = ">=1.0.0"
+    # the models it had (the first entry) only: the newer builds' products and firmware (the
+    # rest) have maps on HMG-API 2.0 alone, and on 1.x it would install with its hooks off. On
+    # 2.0 those cars take egmp-aa-ev, whose Wireless mod is optional (AwsomeFox on #60)
+    assert set(mod["system"][0]) == {"model"}, "mod.json's first system entry isn't the model list: update variants.py"
+    mod["system"] = mod["system"][:1]
     mod["conflicts"] = ["egmp-aa-ev"]
     mod["nemesis_conflicts"] = ["hmgapi.egmp-aa-ev", "aa.ev.model"]
     # HMG-API prefixes the mod's own log lines with its id

@@ -8,7 +8,8 @@ import java.util.List;
  *  - Precond.HmgVehicle: the real PrecondCore driving it through a route to a
  *    DC charger, with the reads faked and Relay's transport recorded, sends
  *    exactly start / route / stop to the relay service;
- *  - HmgApiEntry.withSensor: sensor 23 added once;
+ *  - HmgApiEntry.withSensor: sensor 23 added once; HmgApiEntry.connectors: the plugs by
+ *    region, or the owner's pick;
  *  - EvCar with HMG-API absent (no hook map on a desktop): every read is
  *    "unknown", nothing throws (the shared EvDriveLog row is SenderRowTest's).
  * Reuses PrecondTest's protobuf builders (gpm-ev/test).
@@ -157,6 +158,30 @@ public final class ModTest {
                 HmgApiEntry.carPlayHalf("egmp-aa-ev", true) && !HmgApiEntry.carPlayHalf("egmp-aa-ev", false)
                 && !HmgApiEntry.carPlayHalf("egmp-aa-ev-standalone", true));
         check("its entry is the CarPlay mod's", HmgApiEntry.CARPLAY_ENTRY.equals("org.egmp.carplay.ev.EvRouting"));
+        testConnectors();
+    }
+
+    /** HmgApiEntry.connectors: the plugs by region, or the owner's pick (AwsomeFox on #60) */
+    static void testConnectors() {
+        int[] mj = {HmgApiEntry.CCS1, HmgApiEntry.J1772};
+        check("plugs, auto: USA keeps mod.json's CCS1 and J1772",
+                HmgApiEntry.connectors("auto", "CVEV.USA.0000.V015.012.260507", mj) == mj);
+        check("... Korea too", HmgApiEntry.connectors("auto", "AX1EV.KOR.0000.V100.001.260902", mj) == mj);
+        check("... India: CCS2 and Type 2", java.util.Arrays.equals(HmgApiEntry.connectors("auto", "SU2IEV.IND.0000.V102.001.260430", mj),
+                new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2}));
+        check("... Brazil and Singapore: CCS2 and Type 2",
+                HmgApiEntry.connectors("auto", "OSPEEV.BRA.0000.V100.001.260415", mj)[0] == HmgApiEntry.CCS2
+                && HmgApiEntry.connectors("auto", "CEEV.SGP.0000.V100.001.260907", mj)[0] == HmgApiEntry.CCS2);
+        check("... Japan: CHAdeMO and Type 1", java.util.Arrays.equals(HmgApiEntry.connectors("auto", "AX1EV.JPN.0000.V100.001.260729", mj),
+                new int[] {HmgApiEntry.CHADEMO, HmgApiEntry.J1772}));
+        check("... an unknown region or product: mod.json's", HmgApiEntry.connectors("auto", "XX.ZZZ.1", mj) == mj
+                && HmgApiEntry.connectors("auto", "", mj) == mj && HmgApiEntry.connectors("auto", null, mj) == mj);
+        check("the owner's pick wins over the region", java.util.Arrays.equals(HmgApiEntry.connectors("ccs1", "SU2IEV.IND.0000.V102.001.260430", mj), mj)
+                && HmgApiEntry.connectors("ccs2", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CCS2
+                && HmgApiEntry.connectors("chademo", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CHADEMO);
+        check("NACS still adds to the region's pair",
+                java.util.Arrays.equals(HmgApiEntry.withConnector(HmgApiEntry.connectors("auto", "SU2IEV.IND.0000.V102.001.260430", mj), HmgApiEntry.NACS),
+                        new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2, HmgApiEntry.NACS}));
     }
 
     /** LiveData: the fuel and odometer reports Android Auto apps read (CarInfo) */

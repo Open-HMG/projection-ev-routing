@@ -310,6 +310,35 @@ sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.Syste
 check_mod "$FULL" full
 check_mod "$SOLO" standalone
 
+# the EVs from HMG-API 2.0's newer maps, matched by product and firmware as the maps list them
+# (AwsomeFox on #60): each map's products accepted by the full build, a build of the same model
+# with no map not. The standalone build (HMG-API 1.x too, where they have no map) keeps the
+# models it had, so it takes none of them: on 2.0 they use the full build
+echo "=== the EVs on the newer maps"
+NEW="OSPEEV.USA.0000.V100.001.260903 OSPEEV23.CAN.0000.V100.001.260903 SK3EVPE.USA.0000.V100.001.260903
+     OSPEEV.BRA.0000.V100.001.260415
+     AX1EV.JPN.0000.V100.001.260729 AX1EV.KOR.0000.V100.001.260902 AX1EVKEV.KOR.0000.V100.001.260902
+     HREV22.KOR.0000.V100.001.260902 PUEV26.KOR.0000.V100.001.260902 TAMEV.KOR.0000.V100.001.260902"
+MOD=$SOLO
+for P in $NEW; do
+    hasnt "egmp-aa-ev-standalone: $P (a newer build: HMG-API 2.0's full build) refused" "supports this unit" "$(sys $P)"
+done
+# the Creta Electric is a model code (#50), as the others in the list: both builds take it
+for P in SU2IEV.IND.0000.V102.001.260430 SU2IEV.IND.0000.V100.001.260902; do
+    has "egmp-aa-ev-standalone: $P (SU2IEV, in the model list) accepted" "ok: egmp-aa-ev-standalone supports this unit" "$(sys $P)"
+done
+has "egmp-aa-ev-standalone: one system entry, the model list" "1 model" "$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["system"]; print(len(s), " ".join(s[0]))' "$SOLO/mod.json")"
+for MOD in "$FULL" "$SOLO"; do
+    id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$MOD/mod.json")
+    [ "$MOD" = "$FULL" ] && for P in $NEW SU2IEV.IND.0000.V102.001.260430 SU2IEV.IND.0000.V100.001.260902; do
+        has "$id: $P accepted" "ok: $id supports this unit" "$(sys $P)"
+    done
+    for P in OSPEEV.USA.0000.V100.001.260507 SK3EVPE.CAN.0000.V100.001.260206 AX1EV.USA.0000.V100.001.260903 \
+             TAMEV.KOR.0000.V100.001.260415; do
+        hasnt "$id: $P (no map for it) refused" "supports this unit" "$(sys $P)"
+    done
+done
+
 echo "=== both"
 P=NEEV23.USA.0000.V015.012.260507
 unit $P "$FULL" "$SOLO" "$WIRELESS"
