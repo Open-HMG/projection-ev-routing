@@ -165,9 +165,25 @@ final class NativeCheck {
         }
     }
 
-    /** a file name in HMG-API's sites folder (SiteRecipes.safe) */
+    /**
+     * A file name in HMG-API's sites folder, as HMG-API 2.0 writes it (hmgapi.engine.SiteRecipes.safe):
+     * letters, digits, '.' and '-' as they are, every other byte of the UTF-8 name ('/' and '_' too)
+     * as _xx, so recipes/ev-sensor.sites is recipes_2fev-sensor.sites. Keep the two in step.
+     */
     static String safe(String name) {
-        return name.replaceAll("[^A-Za-z0-9._-]", "_");
+        byte[] bs;
+        try {
+            bs = name.getBytes("UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+        StringBuilder b = new StringBuilder();
+        for (byte c : bs) {
+            char ch = (char) (c & 0xff);
+            if (ch < 0x80 && (Character.isLetterOrDigit(ch) || ch == '.' || ch == '-')) b.append(ch);
+            else b.append('_').append(String.format("%02x", c & 0xff));
+        }
+        return b.toString();
     }
 
     /**
