@@ -34,13 +34,17 @@ trap 'rm -rf "$T" "$D"' EXIT
 fail=0
 has() { case "$3" in *"$2"*) echo "ok    $1" ;; *) echo "FAIL  $1: wanted [$2] in:"; echo "$3" | sed 's/^/        /'; fail=1 ;; esac; }
 hasnt() { case "$3" in *"$2"*) echo "FAIL  $1: [$2] in:"; echo "$3" | sed 's/^/        /'; fail=1 ;; *) echo "ok    $1" ;; esac; }
+notfor() { case "$2" in *"not listed for"*|*"needs model"*) echo "ok    $1" ;; *) echo "FAIL  $1: neither \"not listed for\" nor \"needs model\" in: $2"; fail=1 ;; esac; }   # the listed setups, or the model list
 
 unit() {   # unit <ro.build.product> <mod folder>...: a fake head unit with the maps and those mods
     R=$T/$1; rm -rf "$R"; P1=$1; shift
     mkdir -p "$R/system/lib" "$R/system/app" "$R/data/hmgapi/mods" "$R/data/hmgapi/settings"
+    mkdir -p "$R/sys/bus/sdio/devices/mmc1:0001:1"   # the Wi-Fi chip, seen (every EV here has one): the Wireless mod's hmgapi.wifi
+    mkdir -p "$R/system/onebin/test_us" && echo "/system/etc/permissions/com.hkmc.software.wifi.module.xml" > "$R/system/onebin/test_us/featurexml.cfg"   # its {onebin} (HMGAPI_ONEBIN)
     printf 'ro.build.product=%s\nro.build.version.release=4.4.2\n' "$P1" > "$R/system/build.prop"
     cp -r "$HMGAPI_MAPS" "$R/data/hmgapi/maps"
     cp "$HMGAPI_SDK/points.txt" "$R/data/hmgapi/maps/points.txt"
+    [ -f "$HMGAPI_SDK/point-allow.txt" ] && cp "$HMGAPI_SDK/point-allow.txt" "$R/data/hmgapi/maps/point-allow.txt"   # 2.0: per-point limits
     for m in "$@"; do
         cp -r "$m" "$R/data/hmgapi/mods/$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$m/mod.json")"
     done
@@ -68,7 +72,7 @@ for cj in glob.glob(R + "/data/hmgapi/maps/*/*/*/*/car.json"):
     json.dump(car, open(cj, "w"), indent=2)
 PY
 }
-eng() { set +e; out=$(HMGAPI_ROOT=$R HMGAPI_HOST=1 HMGAPI_PRODUCT=$P1 java -cp "$CP" hmgapi.engine.Engine "$@" 2>&1); rc=$?; set -e; }
+eng() { set +e; out=$(HMGAPI_ROOT=$R HMGAPI_HOST=1 HMGAPI_PRODUCT=$P1 HMGAPI_ONEBIN=test_us java -cp "$CP" hmgapi.engine.Engine "$@" 2>&1); rc=$?; set -e; }
 
 PRODUCTS="NEEV23.USA.0000.V015.012.260507 NEEV.USA.0000.V015.012.260507 NEEV23.USA.0000.V016.010.260903"
 # and every other E-GMP car whose map the SDK's HMG-API has
@@ -161,7 +165,12 @@ check_mod() {
         hasnt "$P: hooks load" "won't load" "$out"
         has "$P: offload service" "offload" "$out"
         if [ $KIND = full ]; then
-            has "$P: shares GPM's next-turn callback with the Wireless mod" "gpm.navigation_status.next_turn: " "$out"
+            # Wireless 3.0 hooks it no more (turn-by-turn moved to projection-tbt): shared only with an older one
+            if grep -q '"gpm.navigation_status.next_turn"' "$WIRELESS/mod.json"; then
+                has "$P: shares GPM's next-turn callback with the Wireless mod" "androidauto.NavigationStatus.nextTurn: " "$out"
+            else
+                hasnt "$P: the next-turn callback its own (Wireless 3.0 doesn't hook it)" "androidauto.NavigationStatus.nextTurn: " "$out"
+            fi
         else
             hasnt "$P: no Wireless mod needed" "wireless-carplay-aa" "$out"
         fi
@@ -194,7 +203,7 @@ check_mod() {
         eng plan
         hasnt "$P: CarPlay EV routing off: no bridge" "libcarplayev" "$out"
         hasnt "$P: ... and no profile" "carplay.ev-routing" "$out"
-        has "$P: ... the Android Auto half as before" "gpm.navigation_status.next_turn: " "$out"
+        has "$P: ... the Android Auto half as before" "service  $ID/relay" "$out"
         has "takes over from the CarPlay mod (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0']" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("replaces"))' "$MOD/mod.json")"
         has "... and never runs beside it" "egmp-carplay-ev-routing" \
@@ -218,10 +227,10 @@ check_mod() {
              SG2EV.USA.0000.V015.012.260507 DE22EV.CAN.0000.V015.010.260206 SK3EV22.USA.0000.V015.012.260507; do
         has "$P: for this car" "ok: $ID supports this unit" "$(sys $P)"
     done
-    has "a Kia K5 (gas): not for this car" "needs model" "$(sys DL3.USA.0000.V015.012.260507)"
-    has "a K5 Hybrid: not for this car" "needs model" "$(sys DL3HEV.USA.0000.V015.012.260507)"
-    has "a Niro Hybrid: not for this car" "needs model" "$(sys SG2HEV.USA.0000.V015.012.260507)"
-    has "a Niro Plug-in Hybrid: not for this car" "needs model" "$(sys SG2PHEV.USA.0000.V015.012.260507)"
+    notfor "a Kia K5 (gas): not for this car" "$(sys DL3.USA.0000.V015.012.260507)"
+    notfor "a K5 Hybrid: not for this car" "$(sys DL3HEV.USA.0000.V015.012.260507)"
+    notfor "a Niro Hybrid: not for this car" "$(sys SG2HEV.USA.0000.V015.012.260507)"
+    notfor "a Niro Plug-in Hybrid: not for this car" "$(sys SG2PHEV.USA.0000.V015.012.260507)"
     if [ $KIND = standalone ] || [ $OLD20 = 0 ]; then
         P=NEEV23.USA.0000.V017.001.261201
         if [ $KIND = full ]; then unit $P "$MOD" "$WIRELESS"; else unit $P "$MOD"; fi
