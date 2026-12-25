@@ -1,7 +1,7 @@
 {
   "id": "egmp-aa-ev",
   "name": "EV routing for Android Auto and CarPlay (E-GMP)",
-  "version": "0.9.0",
+  "version": "0.9.0-beta.1",
   "hmgapi": ">=2.0.0-0",
   "authors": [
     "willemcvu",
