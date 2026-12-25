@@ -146,11 +146,28 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `clim_op_raw` | int | climate operating state, raw |
 | `nav_charger_dep_wh` | number | Maps' planned battery energy on leaving the tracked charging stop, Wh |
 | `nav_charger_chg_s` | number | Maps' planned charging time at that stop, s |
+| `precond_wait` | string | why preconditioning is waiting (states WAITING, HANDS_OFF, ERROR), empty otherwise; see below |
 | `pwr_motor_raw` | int | driving power for the stock consumption screen (HEV MOTER_PWR_AVN), raw |
 | `pwr_compressor_raw` | int | electric A/C compressor power (HEV PWR_E_COMPRESSOR), raw |
 | `pwr_other_ecu_raw` | int | electronics power (HEV PWR_OTHER_ECU), raw |
 | `batt_comp_pwr_raw` | int | A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw |
 | `can_db_gen` | int | the car's CAN database generation (HMG-API's `framework.HevService.canDbGeneration`): 2 on E-GMP; below 2 the car sends the four above and not `hvac_raw`. Blank while not known (an HMG-API map without the point, the NEMESIS build) |
+
+`precond_wait` is the check that held back the last start attempt (`PrecondCore.tryStart`):
+
+| Code | Meaning |
+|---|---|
+| `no_distance` | Maps hasn't given a distance and time to the charger |
+| `at_charger` | already within the arrival distance |
+| `too_far` | more than the start window away (`precond_window_min`) |
+| `start_limit` | this route's starts are used up (`precond_max_starts`) |
+| `journal` | the ownership journal can't be written |
+| `status_unreadable` | the car's READY, setting or indicator couldn't be read |
+| `hands_off` | the car is already conditioning, started by someone else |
+| `setting_off:<value>` | the car's own **Battery conditioning** EV setting isn't on (HEV `EV_BATTERYCONDITIONING`, 2 = on) |
+| `not_ready:<value>` | the car isn't READY (HEV `EV_RDY`, 1 = READY) |
+| `indicator:<value>` | the battery conditioning indicator read neither Off nor Active |
+| `not_verified` | the car interface check failed: NEMESIS build, the framework isn't the verified one; HMG-API build, the hook map lacks the reads or the `relay` service didn't answer |
 
 Climate values come from `IDATCService.getVRClimateStatus(flag)` (txn 0x29, a pure getter over the DATC service's caches; flags `DATCFlag` 2, 5, 6, 8, 9, 12, 13). Drive mode comes from a passive `IBCMListener` (the service pushes the cached mode on registration and every change); `getDriveMode()` is never called because it sends a MICOM request and can show the drive-mode pop-up.
 

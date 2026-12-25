@@ -120,6 +120,7 @@ public final class EvDriveLog {
         "clim_set_raw", "clim_set_c", "clim_unit_raw", "clim_blower_raw",
         "clim_mode_raw", "clim_ac_raw", "clim_auto_raw", "clim_op_raw",
         "nav_charger_dep_wh", "nav_charger_chg_s",
+        "precond_wait",
         "pwr_motor_raw", "pwr_compressor_raw", "pwr_other_ecu_raw", "batt_comp_pwr_raw",
         "can_db_gen",
     };
@@ -486,6 +487,8 @@ public final class EvDriveLog {
         int chg = Precond.chargerChargeSeconds();
         v[i++] = nav && dep >= 0 ? Integer.valueOf(dep) : null;
         v[i++] = nav && chg >= 0 ? Integer.valueOf(chg) : null;
+        String wait = Precond.waitCode();
+        v[i++] = wait.length() > 0 ? wait : null;
         for (int f : USE_FLAGS) {
             int r = EvCar.hev(f, READ_MAX_AGE_MS);
             v[i++] = r >= 0 ? Integer.valueOf(r) : null;

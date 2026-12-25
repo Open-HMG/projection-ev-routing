@@ -560,27 +560,63 @@ final class EvCar {
 
     /**
      * IBCMListener on the wire: only onDriveModeChanged(int) is read; every
-     * other callback (all void) is acknowledged and ignored. Runs on binder
-     * threads and only stores an int.
+     * other callback is acknowledged and ignored. Runs on binder threads and
+     * only stores an int.
      */
     private static final class BcmListener extends Binder {
+        private static final int MAX_OUT_ARRAY = 64 * 1024;
+
+        BcmListener() {
+            attachInterface(null, BCM_LISTENER);
+        }
+
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
-            try {
-                if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+            if (code == INTERFACE_TRANSACTION) {
+                if (reply != null) {
+                    reply.writeString(BCM_LISTENER);
+                }
+                return true;
+            }
+            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+                try {
                     if (code == BCM_LTX_ON_DRIVE_MODE_CHANGED) {
                         data.enforceInterface(BCM_LISTENER);
                         int m = data.readInt();
                         sDriveMode = m >= 0 && m <= 0xff ? m : -1;
                     }
-                    if (reply != null) {
-                        reply.writeNoException();
-                    }
-                    return true;
+                } catch (Throwable t) {
+                    // malformed callback; still answer reply cleanly
                 }
+                if (reply != null) {
+                    try {
+                        answer(data, reply);
+                    } catch (Throwable t) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            try {
                 return super.onTransact(code, data, reply, flags);
             } catch (Throwable t) {
                 return false;
+            }
+        }
+
+        private static void answer(Parcel data, Parcel reply) {
+            reply.writeNoException();
+            if (data == null) {
+                return;
+            }
+            int end = data.dataSize();
+            if (end < 4) {
+                return;
+            }
+            data.setDataPosition(end - 4);
+            int n = data.readInt();
+            if (n >= 0 && n <= MAX_OUT_ARRAY) {
+                reply.writeByteArray(new byte[n]);
             }
         }
     }

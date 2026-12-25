@@ -2,15 +2,17 @@
 # made in GitHub's UI and attaches them, with their NEMESIS packages:
 # Releases -> Draft a new release -> tag v<version> (the "version" in
 # hmgapi-mod/mod.json) -> Publish. To build again for an existing release (after a
-# failed run, say): Actions -> Release -> Run workflow, with its tag.
+# failed run, say): Actions -> Release -> Run workflow, "Use workflow from" the tag
+# itself, with that tag (the release environment only accepts v* tags).
 #
 # Only the Android Auto mod (hmgapi-mod/). The CarPlay mod (carplay/) is released by the holder
 # of its own author key (carplay/release.json "author_uuid"), with carplay/tools/build-release.py
 # (carplay/docs/BUILDING.md); CI only builds and tests it.
 #
-# Needs the repository secret HMGAPI_AUTHOR_KEY: the contents of the HMG-API author
-# key file (hmgapi.engine.Signing keygen). Every version must be signed with the
-# same key, or HMG-API won't update the installed mod.
+# Needs HMGAPI_AUTHOR_KEY in the "release" environment (Settings -> Environments ->
+# release; only v* tags can use it, each run approved by a maintainer or releaser): the
+# contents of the HMG-API author key file (hmgapi.engine.Signing keygen). Every version
+# must be signed with the same key, or HMG-API won't update the installed mod.
 name: Release
 
 on:
@@ -34,6 +36,7 @@ env:
 jobs:
   hmgapi-mod:
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Tag
         id: tag
@@ -88,7 +91,7 @@ jobs:
           WIRELESS: ${{ github.workspace }}/hmgapi-wireless-cp-aa/wireless-carplay-aa
         run: |
           if [ -z "$AUTHOR_KEY" ]; then
-            echo "::error::the HMGAPI_AUTHOR_KEY secret isn't set (Settings -> Secrets and variables -> Actions)"
+            echo "::error::the HMGAPI_AUTHOR_KEY secret isn't set (Settings -> Environments -> release)"
             exit 1
           fi
           umask 077
