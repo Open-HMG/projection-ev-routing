@@ -5,6 +5,7 @@ import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 
 import java.io.BufferedReader;
+import java.io.FileDescriptor;
 import java.io.FileReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -131,11 +132,39 @@ public final class RelayService {
             } catch (Throwable t) {
                 log("request failed: " + t);
             } finally {
-                try {
-                    c.close();
-                } catch (Exception e) {
-                    // closed
+                closeAccepted(c, android.os.Build.VERSION.SDK_INT);
+            }
+        }
+    }
+
+    // Only the accept loop uses this. KitKat can leave the accepted fd marked
+    // as externally owned, so LocalSocket.close() drops it without closing it.
+    // See HMG-API vehicle Hub.close. The SDK does not expose libcore.
+    private static java.lang.reflect.Method closeFd;
+    private static boolean warned;
+
+    static void closeAccepted(LocalSocket socket, int sdk) {
+        FileDescriptor fd = null;
+        if (sdk == 19) {
+            try {
+                fd = socket.getFileDescriptor();
+            } catch (RuntimeException ignored) {
+                // Still close the wrapper.
+            }
+        }
+        try {
+            socket.close();
+            // Never retry a failed close or close a saved integer fd.
+            if (fd != null && fd.valid()) {
+                if (closeFd == null) {
+                    closeFd = Class.forName("libcore.io.IoUtils").getMethod("close", FileDescriptor.class);
                 }
+                closeFd.invoke(null, fd);
+            }
+        } catch (Exception e) {
+            if (!warned) {
+                log("accepted socket close failed: " + e);
+                warned = true;
             }
         }
     }
