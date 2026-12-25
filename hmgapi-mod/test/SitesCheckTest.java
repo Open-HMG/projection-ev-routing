@@ -38,14 +38,20 @@ public final class SitesCheckTest {
         check("not resolved yet: nothing, and says so: " + why,
                 NativeCheck.resolvedSites(lib, why).isEmpty() && why.toString().contains("not resolved for this library"));
 
-        // what HMG-API keeps: <sites>/<mod>/<name, '/' made '_'>.<recipe md5, 8>.<library md5>.recipe
-        File kept = new File(NativeCheck.sSitesDir, "egmp-aa-ev-standalone/recipes_ev-sensor.sites."
+        // the names HMG-API 2.0 gives (hmgapi.engine.SiteRecipes.safe): each byte but letters, digits, '.' and '-' as _xx
+        check("cache names as HMG-API writes them: '/' is _2f", NativeCheck.safe("recipes/ev-sensor.sites").equals("recipes_2fev-sensor.sites"));
+        check("... '_' is _5f, so two names never share one", NativeCheck.safe("recipes/a_b.sites").equals("recipes_2fa_5fb.sites"));
+        check("... a mod id with only letters and '-' unchanged", NativeCheck.safe("egmp-aa-ev-standalone").equals("egmp-aa-ev-standalone"));
+        check("... a byte past ASCII, each UTF-8 byte", NativeCheck.safe("\u00e9").equals("_c3_a9"));
+
+        // what HMG-API keeps: <sites>/<mod>/<name, as above>.<recipe md5, 8>.<library md5>.recipe
+        File kept = new File(NativeCheck.sSitesDir, "egmp-aa-ev-standalone/recipes_2fev-sensor.sites."
                 + NativeCheck.md5(text).substring(0, 8) + "." + lib + ".recipe");
         kept.getParentFile().mkdirs();
         Files.write(kept.toPath(), ("# resolved for " + lib + " by hmgapi.engine.SiteFind\nid ev-sensor-sites\n"
                 + "file /system/lib/libautoreceiver_infobank.so\nverify 0x145002 4 a b\nverify 0xbb3a0 8 c d\n"
                 + "verify 0xbb73c 4 e f\npatch 0x145004 1628\npatch 0xbb3a2 4ff00007\npatch 0xbb73c f6f79bb9\n").getBytes("UTF-8"));
-        File keptRoute = new File(NativeCheck.sSitesDir, "egmp-aa-ev-standalone/recipes_route.sites."
+        File keptRoute = new File(NativeCheck.sSitesDir, "egmp-aa-ev-standalone/recipes_2froute.sites."
                 + NativeCheck.md5(route).substring(0, 8) + "." + lib + ".recipe");
         Files.write(keptRoute.toPath(), ("id route\nfile /system/lib/libautoreceiver_infobank.so\nverify 0xb1a00 33 a b\npatch 0xb1a10 06\n").getBytes("UTF-8"));
         why.setLength(0);
