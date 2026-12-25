@@ -293,11 +293,15 @@ CHARGE_ETA = 0.95  # fitted on two deep warm sessions (0.955, 0.944)
 AC_ETA = 0.89
 AC_MAX_W = 20000   # charger rows at or below this are AC
 
-# The BMS energy (1.3) reaches 0 at about this display SOC (%) on every car
-# logged so far (2022 EV6: 2.32, 2023 Ioniq 5: 2.27; fitted on parked rows).
-# Capacity is learned as the energy at 100% display, and the battery %
-# curve (sensor 26) maps raw 0 to it.
+# BMS energy (1.3) against display SOC is a line that would reach 0 at about
+# this display SOC (%) (2022 EV6: 2.32, 2023 Ioniq 5: 2.27; fitted on parked
+# rows). Capacity is learned as the energy at 100% display on that line.
+# Near empty the energy leaves the line and reaches 0 with the display (2025
+# Ioniq 6, driven to 0%, issue #43), so the offset fades to 0 below
+# ENERGY_ZERO_RAMP_PCT (energy, % of capacity). The battery % curve (sensor
+# 26) and the energy estimated from the SOC both use this.
 ENERGY_ZERO_PCT = 2.3
+ENERGY_ZERO_RAMP_PCT = 20.0
 
 # Runtime-scaled varints (4.1 energy_wh, 8.1 energy_wh and seconds) are
 # widened to this many bytes: 21 bits, room for 2 097 151. The largest
@@ -814,8 +818,10 @@ def main() -> int:
         "    static final float DL_SPIN_W = %rf;\n"
         "    static final float DL_SPIN_W_PER_MPS = %rf;\n"
         "    static final float DL_FRACTION = %rf;\n"
-        "    // display SOC (%%) at which the BMS energy reaches 0\n"
+        "    // display SOC (%%) where the line energy vs display SOC would reach 0;\n"
+        "    // the offset fades to 0 below ENERGY_ZERO_RAMP_PCT (energy, %% of capacity)\n"
         "    static final float ENERGY_ZERO_PCT = %rf;\n"
+        "    static final float ENERGY_ZERO_RAMP_PCT = %rf;\n"
         "    // extra road load A vs outside temp (C), linear between, clamped\n"
         "    static final float[] COLD_TEMPS_C = {%s};\n"
         "    static final float[] COLD_DELTA_A_N = {%s};\n"
@@ -833,7 +839,7 @@ def main() -> int:
            PLACEHOLDER_WH, temp_off, hvac_off, btemp_off, BATT_TEMP_PLACEHOLDER_C,
            motor_off, MOTOR_RWD_W, MOTOR_AWD_W, MOTOR_SR_W, model_rev, a_off, ROAD_LOAD[0], c_off, ROAD_LOAD[2],
            car_p, car_a, car_c, DL_SPIN_W, DL_SPIN_W_PER_MPS, DL_FRACTION,
-           ENERGY_ZERO_PCT, cold_t, cold_a,
+           ENERGY_ZERO_PCT, ENERGY_ZERO_RAMP_PCT, cold_t, cold_a,
            SCALE_WIDTH, scale_java, lines[0], concat)
     )
     print(f"wrote {OUT_TXT.relative_to(ROOT)}, {OUT_MODEL.relative_to(ROOT)}, "

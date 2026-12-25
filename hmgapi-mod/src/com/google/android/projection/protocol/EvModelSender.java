@@ -50,8 +50,8 @@ public final class EvModelSender {
     // BMS remaining usable energy: HEV flag 0x31 ENERGYMAP_1000MS, the same
     // signal as the nav packet's EV_AVLBL_ENRG (docs/DATA-SOURCES.md 1.1), in
     // 2 Wh steps like BMS_EVENERGYCAPA; 0xFFFF = invalid. Usable capacity is
-    // learned as the energy at 100% display. Energy reaches 0 at display
-    // EvModelTemplate.ENERGY_ZERO_PCT (~2.3% on every car logged so far), so
+    // learned as the energy at 100% display. The energy line reaches 0 at display
+    // EvModelTemplate.ENERGY_ZERO_PCT (~2.3%; it bends to 0% near empty), so
     // a sample is energy x (100 - zero) / (SOC - zero): energy / SOC alone
     // read 1.6% low at 60% and 7% low at 30%. Samples at >= CAP_GOOD_HALF_PCT
     // win, lower ones (>= CAP_MIN_HALF_PCT) only fill in until one exists.
@@ -691,18 +691,26 @@ public final class EvModelSender {
 
     /**
      * Current energy in Wh: the BMS available energy when known (finer than
-     * SOC), else SOC x capacity. Never below MIN_ENERGY_WH.
+     * SOC), else from the SOC (rawPct) x capacity. Never below MIN_ENERGY_WH.
      */
     static int currentEnergyWh(int halfPct, int availWh, int capacityWh) {
         int wh;
         if (availWh > 0) {
             wh = availWh;
         } else if (halfPct >= 0) {
-            wh = (int) ((long) halfPct * capacityWh / 200);
+            wh = Math.round(rawPct(halfPct / 2f) * capacityWh / 100f);
         } else {
             wh = EvModelTemplate.ENERGY_PLACEHOLDER_WH;
         }
         return Math.max(wh, MIN_ENERGY_WH);
+    }
+
+    /** Energy in % of capacity at a display SOC: the energy line, its offset fading out near empty. */
+    static float rawPct(float shownPct) {
+        float zero = EvModelTemplate.ENERGY_ZERO_PCT, ramp = EvModelTemplate.ENERGY_ZERO_RAMP_PCT;
+        float slope = (100f - zero) / 100f;
+        float raw = (shownPct - zero) / slope;
+        return raw >= ramp ? raw : shownPct / (slope + zero / ramp);
     }
 
     /** Capacity (energy at 100% display) from one energy and display SOC (0.5% steps). */

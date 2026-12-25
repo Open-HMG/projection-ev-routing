@@ -231,7 +231,7 @@ Explored and parked:
 
 ## Battery % curve (sensor 26, 2026-11-10)
 
-Maps doesn't take the car's state of charge from sensor 23: it shows **energy ÷ capacity** (`1.3` / `1.4`). On E-GMP the BMS energy (`ENERGYMAP`) reaches 0 near **display 2.3 %**, so Maps read up to 2 points under the dash, most near empty, where its arrival % and 0 % checks matter. Maps has a second sensor for exactly this.
+Maps doesn't take the car's state of charge from sensor 23: it shows **energy ÷ capacity** (`1.3` / `1.4`). On E-GMP that is up to 2 points under the dash over most of the range; the two meet again at 0 % (see "Zero point"). Maps has a second sensor for exactly this.
 
 **From the code (Google Maps 26.44.06):**
 - The car-sensor dispatcher (`pyi`) registers handlers for its sensor types 1, 2, 6, 7, 10, 11, 14, 17, 18, 23, 24 and 25. Type 23 is parsed straight from the bytes as the energy model; 25 is decoded by `CarSensorEvent.c()` as `cdpz`:
@@ -252,9 +252,18 @@ Maps doesn't take the car's state of charge from sensor 23: it shows **energy ÷
 
 Field 26 is what Open Android Auto calls `RAW_EV_TRIP_SETTINGS {1: bytes}`; the phone asks for it as soon as the head unit offers it. The Android Auto library only parses requests for types it accepts, so the recipe raises `SensorType_IsValid` to 26 (`cmp r0,#25`, `tools/mkrecipe.py --max-type 26`); with only 23 accepted, a request for 26 logs `Failed to parse proto … SensorSource.cpp:209`.
 
-**What the mod sends** (`SocCurve`, every 5 s after the model, as its own `0x8003` message): 13 points (raw 1, 5, 10, 20 … 90, 95, 99 %) on the line through (raw 0, shown 2 %) and the car's current (energy ÷ capacity, display SOC), clamped to 0–100 and never falling. It's offered only where the recipe in memory takes type 26 (`NativeCheck.maxSensorType`): the US 260507 build today. The Ioniq 6 US 260903 recipe takes 26 too since 2026-11-21: its 16-byte window there has the same md5 as the US build's, so the new verify md5 was computed from those bytes (not yet checked on an Ioniq 6). Setting `battery_curve`. The same message carries the arrival targets when `arrival_charger_pct` / `arrival_dest_pct` are above 0 (cdqu fields 1 and 2, varints); with `battery_curve` off but a target set, sensor 26 still goes out, without points.
+**What the mod sends** (`SocCurve`, every 5 s after the model, as its own `0x8003` message): 13 points (raw 1, 5, 10, 20 … 90, 95, 99 %) on a line through the car's current (energy ÷ capacity, display SOC), plus an offset of 2.3 points that fades to 0 below raw 20 %, clamped to 0–100 and never falling. Below raw 20 % the current pair doesn't set the line's slope: the point nearest to it moves onto it, and the line above stays the default one (see Near empty). It's offered only where the recipe in memory takes type 26 (`NativeCheck.maxSensorType`): the US 260507 build today. The Ioniq 6 US 260903 recipe takes 26 too since 2026-11-21: its 16-byte window there has the same md5 as the US build's, so the new verify md5 was computed from those bytes (not yet checked on an Ioniq 6). Setting `battery_curve`. The same message carries the arrival targets when `arrival_charger_pct` / `arrival_dest_pct` are above 0 (cdqu fields 1 and 2, varints); with `battery_curve` off but a target set, sensor 26 still goes out, without points.
 
 **Zero point:** `EvModelTemplate.ENERGY_ZERO_PCT` = 2.3 %, from parked log rows (energy and display SOC together): a 2022 EV6 fits 649 Wh/% × (SOC − 2.32 %) from 7 to 100 %, a 2023 Ioniq 5 730 Wh/% × (SOC − 2.27 %) from 41 to 100 % (`tools/analyze_drive_logs.py capacity`). It was 2 % until 2026-11-17.
+
+**Near empty (issue #61):** those fits stop at 7 % and 41 %, so "0 energy at display 2.3 %" was the line carried on, not a reading. A 2025 Ioniq 6 driven to 0 % (issue #43) shows the energy leaving the line and reaching 0 with the display: 5 % → 3.2 kWh, 3 % → 1.9 kWh, 1 % → 0.5 kWh of ~70 (~640–650 Wh/% below 10 %, against ~700 above 60 %).
+- With the fixed offset Maps showed that car about 2 points high below 5 %: 5 % on the dash as 6.7 %, 3 % as 5.0 %, and never under 2.3 %. An arrival under 5 % planned from any SOC read as high.
+- The offset now fades to 0 between raw 20 % (`ENERGY_ZERO_RAMP_PCT`) and 0. On that car's two weeks of logs Maps' % is then within 0.4 points of the dash from 0.5 to 5 %. Above raw 20 % the current % and capacity learning are unchanged.
+- Without an energy reading, the energy sent is worked out from the SOC on the same line (`EvModelSender.rawPct`); it was SOC × capacity, which the curve then raised again.
+- A 2023 EV6 (issue #45, 100 to 8.5 %) fades the same way: the offset is 2.1 at 30 % on the dash, 1.3 at 15 % and 0.8 at 8.5 %. A straight fit over its whole range still gives 2.3, so that number says nothing about the low end.
+- What a planned 80 % after a charge shows, from any reading of that EV6 between 8.5 and 30 % on the dash: with the fixed offset 65 to 80 %, now 78 to 80 %.
+- Below raw 20 % the car's reading only sets the offset down there, not the slope of the whole line: stretched to 100 %, an offset 0.3 points out at 8 % is 3. This also covers a car that would stay on the straight line all the way down (`SocCurveTest`, `straight`).
+- Two cars, and only the Ioniq 6 below 8.5 %. No Ioniq 5 log goes below 7 %.
 
 ## Field findings (2026-11-17, a 2022 EV6's logs)
 
@@ -284,7 +293,7 @@ Not changed:
 **AC.** The EV6 put 9.3–9.7 kW into the battery on a 10.9 kW-class circuit and 5.6–5.7 kW on a ~7 kW one. The AC rows now use an efficiency of 0.89 (`AC_ETA`) instead of 0.95. 40 → 99.5 % at 10.9 kW: the model now says 236 min, against 249 real.
 
 **Capacity learning.**
-- Energy reaches 0 at display ~2.3 % (see "Battery % curve").
+- The energy line reaches 0 at display ~2.3 % (near empty it doesn't: see "Battery % curve").
 - The old estimate, energy ÷ SOC, read 1.6 % low at 60 % and 7 % low at 30 %. The EV6's learned capacity swung from 61.5 to 64.6 kWh between sessions.
 - A sample is now energy × (100 − 2.3) ÷ (SOC − 2.3): the energy at 100 % display. That is 63.4 kWh on the EV6, 82 % of 77.4. The car's own health index reads 92–93 %, so it is not usable capacity.
 - The BMS energy dropped 1.6 kWh at ~13 % while parked (a recalibration). Low-SOC readings can jump.

@@ -88,7 +88,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 |---|---|---|
 | `t_s` | number, **required** | seconds since the file started; strictly increasing |
 | `soc_half_pct` | int | display state of charge, 0.5 % units (HEV 0x19) |
-| `energy_wh` | number | current energy for the model: BMS available energy (`avlbl_enrg_raw` × 2), else SOC × capacity. Sent to Maps during Android Auto |
+| `energy_wh` | number | current energy for the model: BMS available energy (`avlbl_enrg_raw` × 2), else worked out from the SOC and capacity. Sent to Maps during Android Auto |
 | `capacity_wh` | number | usable capacity estimate (sent to Maps during Android Auto) |
 | `avlbl_enrg_raw` | number | BMS available energy, HEV 0x31 (same signal as the nav packet's `EV_AVLBL_ENRG`), raw, 2 Wh/unit; the last 1 s sample of the row |
 | `out_temp_raw` | number | outside temperature, raw car value |

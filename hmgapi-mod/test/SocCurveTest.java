@@ -117,16 +117,132 @@ public final class SocCurveTest {
         return true;
     }
 
+    /** the % Maps shows for an energy (% of capacity): linear between the points, (0, 0) and (100, 100) at the ends */
+    static float mapsShows(float raw, float[] p) {
+        float x0 = 0f, y0 = 0f;
+        for (int k = 0; k <= p.length / 2; k++) {
+            boolean end = k == p.length / 2;
+            float x1 = end ? 100f : p[2 * k], y1 = end ? 100f : p[2 * k + 1];
+            if (raw <= x1) return y0 + (y1 - y0) * (raw - x0) / (x1 - x0);
+            x0 = x1;
+            y0 = y1;
+        }
+        return 100f;
+    }
+
+    /** the curve's points without points()' checks printed for every SOC */
+    static float[] curve(float raw, float shown) {
+        float[][] p = SocCurve.points(raw, shown);
+        float[] out = new float[2 * p[0].length];
+        for (int i = 0; i < p[0].length; i++) {
+            out[2 * i] = p[0][i];
+            out[2 * i + 1] = p[1][i];
+        }
+        return out;
+    }
+
+    /** a 2025 Ioniq 6 driven to 0% (issue #43): display %, and the energy's median % of capacity there */
+    static final float[][] IONIQ6 = {{1f, 0.77f}, {2f, 1.58f}, {3f, 2.74f}, {4f, 3.59f}, {5f, 4.47f}, {5.5f, 5f},
+            {7f, 6.33f}, {10f, 9.19f}, {20f, 18.73f}};
+
+    /** a 2023 EV6 (issue #45): display %, and the energy's median % of capacity there */
+    static final float[][] EV6 = {{8.5f, 7.88f}, {9f, 8.35f}, {10f, 8.95f}, {12f, 11.12f}, {13f, 12.28f}, {15f, 14f}, {17f, 16.04f},
+            {20f, 18.68f}, {21f, 19.68f}, {21.5f, 20.19f}, {25f, 23.61f}, {30f, 28.52f}, {50f, 48.67f}, {80f, 79.47f}};
+
+    static void ev6() {
+        float now = 0f, half = 0f, charged = 0f;
+        int n = EV6.length;
+        for (int i = 0; i < n - 2; i++) {
+            float[] p = curve(EV6[i][1], EV6[i][0]);
+            now = Math.max(now, Math.abs(mapsShows(EV6[i][1], p) - EV6[i][0]));
+            half = Math.max(half, Math.abs(mapsShows(EV6[n - 2][1], p) - 50f));
+            charged = Math.max(charged, Math.abs(mapsShows(EV6[n - 1][1], p) - 80f));
+        }
+        check("EV6 log, 8.5-30%: Maps shows the display now (" + now + ")", now < 0.1f);
+        check("EV6 log, 8.5-30%: 50% after a charge within 2 (" + half + ")", half < 2f);
+        check("EV6 log, 8.5-30%: 80% after a charge within 3 (" + charged + ")", charged < 3f);
+    }
+
+    /** a made-up car on the straight line (offset 2.32) all the way down, where the real ones leave it */
+    static float straight(float shown) {
+        return (shown - 2.32f) * 100f / 97.68f;
+    }
+
+    /** its low reading mustn't stretch the curve above it */
+    static void straightLow() {
+        float now = 0f, charged = 0f, half = 0f, falls = 101f;
+        boolean kept = true, mono = true;
+        for (float d = 100f; d >= 3f; d -= 0.5f) {
+            float raw = straight(d);
+            float[] p = curve(raw, d);
+            kept &= mapsKeepsAll(p);
+            float s = mapsShows(raw, p);
+            mono &= s <= falls;
+            falls = s;
+            now = Math.max(now, Math.abs(s - d));
+            if (d <= 50f) {
+                charged = Math.max(charged, Math.abs(mapsShows(straight(80f), p) - 80f));
+                half = Math.max(half, Math.abs(mapsShows(straight(50f), p) - 50f));
+            }
+        }
+        check("straight line, 3-100%: Maps shows the display now (" + now + "), and it never rises", now < 0.1f && mono);
+        check("straight line, 3-50%: 80% after a charge is 80 (" + charged + ")", charged < 0.5f);
+        check("straight line, 3-50%: 50% after a charge is 50 (" + half + ")", half < 0.5f);
+        check("straight line: Maps keeps every point", kept);
+        // any pair a car could send, right or wrong: 13 points Maps keeps
+        boolean all = true;
+        for (float raw = 0f; raw <= 101f; raw += 0.25f) {
+            for (float d = 0f; d <= 100f; d += 0.5f) {
+                float[] p = curve(raw, d);
+                all &= p.length == 26 && mapsKeepsAll(p);
+            }
+        }
+        check("every (energy %, display %): 13 points, all kept by Maps", all);
+    }
+
+    static void nearEmpty() {
+        float now = 0f, ahead = 0f, charged = 0f;
+        for (float[] r : IONIQ6) {
+            now = Math.max(now, Math.abs(mapsShows(r[1], curve(r[1], r[0])) - r[0]));
+            ahead = Math.max(ahead, Math.abs(mapsShows(r[1], curve(48.65f, 50f)) - r[0]));
+            charged = Math.max(charged, Math.abs(mapsShows(79.48f, curve(r[1], r[0])) - 80f));
+        }
+        check("Ioniq 6 log, 1-20%: Maps within 0.5 of the display now (" + now + ")", now < 0.5f);
+        check("the same as an arrival % planned from 50%: within 1 (" + ahead + ")", ahead < 1f);
+        check("80% after a charge, planned from 1-20%: within 1 (" + charged + ")", charged < 1f);
+
+        // drain a 70 kWh pack 100% -> 0%, with the energy reading and with it missing
+        int cap = 70000;
+        for (int missing = 0; missing < 2; missing++) {
+            float last = 101f, off = 0f;
+            boolean falls = true;
+            for (int half = 200; half >= 0; half--) {
+                int real = Math.round(EvModelSender.rawPct(half / 2f) * cap / 100f);
+                int wh = EvModelSender.currentEnergyWh(half, missing == 1 ? -1 : real, cap);
+                float raw = wh * 100f / cap, shows = mapsShows(raw, curve(raw, half / 2f));
+                falls &= shows <= last;
+                last = shows;
+                if (half >= 2) off = Math.max(off, Math.abs(shows - half / 2f));
+            }
+            String how = missing == 1 ? "energy reading missing" : "energy reading OK";
+            check("draining, " + how + ": Maps' % never rises", falls);
+            check("draining, " + how + ": within 0.5 of the display (" + off + ")", off < 0.5f);
+        }
+    }
+
     public static void main(String[] a) {
+        nearEmpty();
+        ev6();
+        straightLow();
         float[] p = points(SocCurve.message(60.3f, 61f));
         check("13 points", p.length == 26);
         check("Maps keeps every point", mapsKeepsAll(p));
         float z = SocCurve.ZERO_PCT;
-        check("energy is 0 at display 2.3%", z == 2.3f);
-        check("raw 1% shows ~3.3% (energy is 0 at 2.3%)", Math.abs(p[1] - (z + (61f - z) / 60.3f)) < 0.01f);
+        check("the energy line reaches 0 at display 2.3%", z == 2.3f);
+        check("raw 1% shows ~1.1%: the offset fades out near empty", Math.abs(p[1] - (z / 20f + (61f - z) / 60.3f)) < 0.01f);
         check("raw 60% shows ~60.7% (through the car's 60.3 -> 61)", Math.abs(p[2 * 7 + 1] - (z + (61f - z) / 60.3f * 60f)) < 0.01f);
         float[] low = points(SocCurve.message(2f, 4f));
-        check("raw under 5%: the plain 2.3%-zero line", Math.abs(low[2 * 6 + 1] - (z + (100f - z) / 100f * 50f)) < 0.01f && mapsKeepsAll(low));
+        check("raw under 20%: the plain line above it", Math.abs(low[2 * 6 + 1] - (z + (100f - z) / 100f * 50f)) < 0.01f && mapsKeepsAll(low));
         float[] hi = points(SocCurve.message(90f, 99.5f));
         check("a steep curve is clamped at 100 and still kept", mapsKeepsAll(hi) && hi[hi.length - 1] == 100f);
 

@@ -358,13 +358,22 @@ public final class ScaleTest {
         // display ENERGY_ZERO_PCT. A 2022 EV6 (fit: 649 Wh/% x (SOC - 2.32))
         // has 63.4 kWh at 100%; energy / SOC alone gave 62.4 at 60%, 59.7 at 30%.
         float zero = EvModelTemplate.ENERGY_ZERO_PCT;
-        check(zero == 2.3f, "energy is 0 at display 2.3%");
+        check(zero == 2.3f, "the energy line reaches 0 at display 2.3%");
         for (int half : new int[] {60, 120, 200}) {
             int wh = Math.round(649f * (half / 2f - 2.32f));
             float c = EvModelSender.capacitySample(wh, half);
             check(Math.abs(c - 63400) < 150, "capacity from " + half / 2 + "% = 63.4 kWh, got " + c);
         }
         check(EvModelSender.capacitySample(1000, 4) < 0, "no sample at or under the zero point");
+        // no energy reading: the energy from the SOC follows the same line, and
+        // near empty the logs of a car driven to 0% (issue #43: 2.0 kWh of 70 at 3%)
+        check(EvModelSender.currentEnergyWh(60, 12345, 63400) == 12345, "a reading is used as it is");
+        int at30 = EvModelSender.currentEnergyWh(60, -1, 63400);
+        check(Math.abs(at30 - 649 * (30 - 2.32)) < 100, "no reading at 30%: ~18.0 kWh, got " + at30);
+        int at3 = EvModelSender.currentEnergyWh(6, -1, 70000);
+        check(Math.abs(at3 - 1940) < 100, "no reading at 3%: ~1.9 kWh, got " + at3);
+        check(EvModelSender.currentEnergyWh(0, -1, 70000) == 500, "0%: the smallest energy Maps takes");
+        check(EvModelSender.currentEnergyWh(200, -1, 70000) == 70000, "100%: the capacity");
 
         // road load per model from the product id
         check(EvModelSender.carIndex("CVEV.USA.0000.V015.012.260507") >= 0, "EV6 has its own road load");
