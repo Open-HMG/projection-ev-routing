@@ -71,6 +71,7 @@ final class SharedState {
                 return;
             }
             wait = PERIOD_MS;
+            LearnedBackup.sync();   // never throws; first, so a restored value is shared at once
             try {
                 sync(current(), Relay.sTransport);
             } catch (Throwable t) {

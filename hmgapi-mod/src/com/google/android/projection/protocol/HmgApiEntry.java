@@ -417,6 +417,7 @@ public final class HmgApiEntry extends ModEntry {
                 mod.nativePatch(app, "libautoreceiver_infobank.so");
             }
         }
+        LearnedBackup.setLearning(on("model_learning"));   // before the learners forget
         RoadLearn.setEnabled(on("model_learning"));
         ChargeLearn.setEnabled(on("model_learning"));
         String product = EvDriveLog.prop("ro.build.product");

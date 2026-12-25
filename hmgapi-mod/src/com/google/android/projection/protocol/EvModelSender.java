@@ -63,7 +63,7 @@ public final class EvModelSender {
     private static final int CAP_MAX_WH = 90000;
     static final int ENRG_MAX_RAW = CAP_MAX_WH / ENRG_WH_PER_UNIT;
     private static final float CAP_ALPHA = 0.1f;         // EMA weight per sample
-    private static final String CAP_FILE = "capacity_wh";
+    static final String CAP_FILE = "capacity_wh";
     private static final Object CAP_LOCK = new Object();
     private static float sCapacityEst = -1f;             // <0: none yet (CAP_LOCK)
     private static boolean sCapacityGood;                // from >= 60% samples
@@ -817,6 +817,29 @@ public final class EvModelSender {
             }
         } catch (Throwable t) {
             Log.w(TAG, "capacity file unreadable: " + t);
+        }
+    }
+
+    /** "<Wh> <1|0>" as CAP_FILE has it, in the range a sample must be in. */
+    static boolean capacityOk(String v) {
+        if (v == null || !v.matches("[0-9]{5} [01]")) {
+            return false;
+        }
+        int wh = Integer.parseInt(v.substring(0, 5));
+        return wh >= CAP_MIN_WH && wh <= CAP_MAX_WH;
+    }
+
+    /** Takes over an earlier CAP_FILE line (LearnedBackup), only while none is learned here. Any thread. */
+    static boolean adoptCapacity(String v) {
+        synchronized (CAP_LOCK) {
+            loadCapacity();
+            if (sCapacityEst >= 0 || !capacityOk(v)) {
+                return false;
+            }
+            sCapacityEst = Integer.parseInt(v.substring(0, 5));
+            sCapacityGood = v.endsWith("1");
+            saveCapacity();
+            return true;
         }
     }
 

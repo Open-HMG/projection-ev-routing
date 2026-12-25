@@ -27,6 +27,26 @@ v2 is a superset of v1: same header keys plus `sample_s`, same columns plus the 
   - **Not tested on a car yet.**
 - **Load.** Two binder reads per second (HEV energy, hscan speed), about 40 per 5 s row (HEV flags, DATC, nav packet every 4 s), one GPS last-fix lookup per row, and a passive BCM listener. Reads shared with the energy-model sender are cached (`EvCar`), so the two don't read the same signal twice. The DATC service writes one debug logcat line per climate read.
 
+## Learned values backup
+
+*HMG-API mod only; not tested on a car yet.* The `offload` service also keeps `learned-<product-short>.txt` in the drive's `egmp-aa-ev-logs` folder: what the mod has learned about the car, for a head unit that is wiped later ([how owners use it](../README.md#keeping-what-the-mod-has-learned)). It isn't an EV log: `tools/evlog.py` doesn't read it, and it isn't needed in a log issue.
+
+```
+# egmp-aa-ev-learned v1
+model=NEEV
+capacity_wh=72431 1
+road_scale=18.42 19
+charge_curve=1.9 2;0.0 0;0.95 1;1.9 2;1.9 2;1.9 2;1.8 2;0.9 1;0.0 0;0.0 0;0.0 0
+crc32=<8 hex digits>
+```
+
+- `model` is `<product-short>`. Then one line per learned value, as the learner's own file has it with its lines joined by `;`; a value not learned yet has no line. `crc32` is of everything before that line. 4 KB at most. No VIN, serial number, date or place.
+- **Who does what.** `LearnedBackup.java`, in the Android Auto app, writes the text to `learned_backup` in the app's files folder once a minute if it changed (only with *Learn this car* on), and checks and restores. The service only carries files: it never writes a learner's file, so the files keep the app's ownership.
+- **Backup.** Written to a temporary name, compared, then renamed, as the logs are. Nothing is written until something is learned.
+- **Restore.** When the drive's file has a value the car lacks, the service puts it in the app's folder as `learned_restore` and writes no backup until the app has answered in `learned_restored`, so a wiped car can't replace a good backup first. With several drives in, the one learned from more goes first. The app checks the size, version, checksum, model and every value with the learners' own checks, and refuses the whole file if one fails. Each learner then takes its value only while it has none, under its own lock. The values in use by a running Android Auto session (road load, charge curve) change at the next one.
+- **Learning turned off.** If that deleted something, `learned_forgotten` stays in the app's folder and nothing is restored after that.
+- **`learned-<product-short>-previous.txt`:** the drive's earlier file, kept when it was learned from more highway stretches or DC stops than the car has now, or came from a later version. A file already there is replaced only by one learned from more. Never used for a restore.
+
 ## File
 
 - UTF-8, `\n` line endings.

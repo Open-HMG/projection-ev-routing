@@ -254,6 +254,40 @@ final class RoadLearn {
         }
     }
 
+    /** FILE's line, checked: {sum, n}, or null when it can't be one save() wrote. */
+    static double[] parse(String line) {
+        try {
+            String[] p = line.trim().split(" ");
+            double sum = Double.parseDouble(p[0]);
+            int n = Integer.parseInt(p[1]);
+            return n >= 0 && n < 1000000 && sum >= SAMPLE_MIN * n && sum <= SAMPLE_MAX * n
+                    ? new double[] {sum, n} : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Takes over an earlier FILE line (a restored backup), in memory and in FILE; only while
+     * nothing is learned here. Like a new sample, it counts from the next session. Any thread.
+     */
+    static boolean adopt(String line) {
+        double[] v = parse(line);
+        synchronized (LOCK) {
+            if (!sEnabled || v == null || v[1] == 0) {
+                return false;
+            }
+            load();
+            if (sN > 0) {
+                return false;
+            }
+            sSum = v[0];
+            sN = (int) v[1];
+            save();
+            return true;
+        }
+    }
+
     /** Caller holds LOCK. */
     private static void load() {
         if (sLoaded) {
@@ -267,13 +301,11 @@ final class RoadLearn {
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
             try {
-                String[] p = r.readLine().trim().split(" ");
-                double sum = Double.parseDouble(p[0]);
-                int n = Integer.parseInt(p[1]);
-                if (n >= 0 && n < 1000000 && sum >= SAMPLE_MIN * n && sum <= SAMPLE_MAX * n) {
-                    sSum = sum;
-                    sN = n;
-                    Log.i(TAG, "learned road scale loaded: " + scaleOf(sum, n) + " from " + n
+                double[] v = parse(r.readLine());
+                if (v != null) {
+                    sSum = v[0];
+                    sN = (int) v[1];
+                    Log.i(TAG, "learned road scale loaded: " + scaleOf(sSum, sN) + " from " + sN
                             + " stretches");
                 }
             } finally {

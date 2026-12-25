@@ -119,7 +119,7 @@
       "default": true,
       "title": "Learn this car: highway consumption and DC charging",
       "apply": "restart",
-      "description": "Compares the energy model with this car's own steady highway drives (10 km stretches at 60 km/h or more) and scales the model's road load to match, between 0.7x and 1.3x. Also learns how fast the car really DC fast-charges in each 10% SOC band, from stops at chargers Maps was guiding to where the car, not the charger, set the pace, so Maps' charge times follow the car's own stops. Takes effect at the next Android Auto session. Turning it off forgets what it learned. Works with EV logs off too: it keeps only a few numbers."
+      "description": "Compares the energy model with this car's own steady highway drives (10 km stretches at 60 km/h or more) and scales the model's road load to match, between 0.7x and 1.3x. Also learns how fast the car really DC fast-charges in each 10% SOC band, from stops at chargers Maps was guiding to where the car, not the charger, set the pace, so Maps' charge times follow the car's own stops. Takes effect at the next Android Auto session. Turning it off forgets what it learned, and a backup isn't restored after that. Works with EV logs off too: it keeps only a few numbers. They are backed up to any USB drive that has an egmp-aa-ev-logs folder, and restored from it when the car has none."
     },
     {
       "key": "ev_log",
