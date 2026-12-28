@@ -1,5 +1,5 @@
 # Builds the HMG-API mod's two builds (egmp-aa-ev, egmp-aa-ev-standalone) for a release
-# made in GitHub's UI and attaches them, with their NEMESIS packages:
+# made in GitHub's UI and attaches them (no NEMESIS packages since 0.9.0: HMG-API 2.0 doesn't install through NEMESIS):
 # Releases -> Draft a new release -> tag v<version> (the "version" in
 # hmgapi-mod/mod.json) -> Publish. To build again for an existing release (after a
 # failed run, say): Actions -> Release -> Run workflow, "Use workflow from" the tag
@@ -31,7 +31,7 @@ env:
   # The mod is built with the HMG-API mod SDK hmgapi-sdk.json pins (hmgapi-mod/sdk.sh), and
   # tested beside this Wireless CarPlay + Android Auto mod, in its own repo from HMG-API 1.1.0.
   # Move the two together, to what an HMG-API release ships.
-  WIRELESS_REF: v2.2.0-rc.5
+  WIRELESS_REF: dc3ede7c240b656ea2a86f25f9eefb55a7eac56a   # release/3.0 with #149; v3.0.0-beta.2 once tagged
 
 jobs:
   hmgapi-mod:
@@ -103,21 +103,10 @@ jobs:
           rm -f "$RUNNER_TEMP/author.key" "$RUNNER_TEMP/author.key.pub"
           ls -l "dist/egmp-aa-ev-${{ steps.version.outputs.version }}.zip" "dist/egmp-aa-ev-standalone-${{ steps.version.outputs.version }}.zip"
 
-      - name: NEMESIS packages
-        # the SDK's mknemesismod.sh: each signed mod as NEMESIS package hmgapi.<id> (each refuses the
-        # other: mod.json "nemesis_conflicts"):
-        #   <id>-<v>-nemesis.zip          for a USB stick, as NEMESIS's own downloads
-        #   <id>-<v>-nemesis-package.zip  the package itself (NEMESIS Package Store)
-        run: |
-          for id in egmp-aa-ev egmp-aa-ev-standalone; do
-            sh "$HMGAPI_SDK/bin/mknemesismod.sh" "dist/$id-${{ steps.version.outputs.version }}.zip" "$PWD/dist"
-          done
-
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.version.outputs.version }}
         run: |
-          gh release upload "${{ steps.tag.outputs.tag }}" --clobber \
-            "dist/egmp-aa-ev-$V.zip" "dist/egmp-aa-ev-$V-nemesis.zip" "dist/egmp-aa-ev-$V-nemesis-package.zip" \
-            "dist/egmp-aa-ev-standalone-$V.zip" "dist/egmp-aa-ev-standalone-$V-nemesis.zip" "dist/egmp-aa-ev-standalone-$V-nemesis-package.zip"
+          # no NEMESIS packages: HMG-API 2.0 doesn't install through NEMESIS (its SDK has no mknemesismod.sh)
+          gh release upload "${{ steps.tag.outputs.tag }}" --clobber "dist/egmp-aa-ev-$V.zip" "dist/egmp-aa-ev-standalone-$V.zip"
