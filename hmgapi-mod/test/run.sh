@@ -57,6 +57,8 @@ for t in PrecondTest PrecondConfigTest SenderRowTest EvLogTest ScaleTest RoadLea
     [ $rc -eq 0 ] || { echo "FAIL  $t"; exit 1; }
 done
 java -cp "$CP" dev.egmp.aaev.RelayTest
+javac -nowarn -cp "$CP" -d "$OUT/accepted" hmgapi-mod/test/accepted/*.java
+java -cp "$OUT/accepted:$CP" dev.egmp.aaev.AcceptedSocketTest
 java -cp "$CP" com.google.android.projection.protocol.ContractTest
 java -cp "$CP" com.google.android.projection.protocol.SitesCheckTest hmgapi-mod/recipes/ev-sensor.sites
 CP="$CP" sh hmgapi-mod/test/recipe-test.sh
