@@ -31,7 +31,7 @@ env:
   # The mod is built with the HMG-API mod SDK hmgapi-sdk.json pins (hmgapi-mod/sdk.sh), and
   # tested beside this Wireless CarPlay + Android Auto mod, in its own repo from HMG-API 1.1.0.
   # Move the two together, to what an HMG-API release ships.
-  WIRELESS_REF: dc3ede7c240b656ea2a86f25f9eefb55a7eac56a   # release/3.0 with #149; v3.0.0-beta.2 once tagged
+  WIRELESS_REF: v3.0.0-beta.2
 
 jobs:
   hmgapi-mod:
