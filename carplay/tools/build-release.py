@@ -12,9 +12,9 @@ def archive(folder,target):
   for p in sorted(folder.rglob('*')):
    if not p.is_file() or p.name=='.DS_Store' or p.name.startswith('._'):continue
    name=p.relative_to(folder).as_posix();info=zipfile.ZipInfo(name,(2026,1,1,0,0,0));info.create_system=3;info.external_attr=(0o100755 if name.endswith('.sh') else 0o100644)<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,p.read_bytes())
-def compile_java(files,out,classpath,java):
+def compile_java(files,out,classpath,java,release='7'):
  out.mkdir(parents=True,exist_ok=True)
- run(java/'javac','--release','7','-Xlint:-options','-nowarn','-cp',':'.join(map(str,classpath)),'-d',out,*sorted(files))
+ run(java/'javac','--release',release,'-Xlint:-options','-nowarn','-cp',':'.join(map(str,classpath)),'-d',out,*sorted(files))
 def classjar(folder,path):
  with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
   for p in sorted(folder.rglob('*.class')):z.write(p,p.relative_to(folder).as_posix())
@@ -53,7 +53,8 @@ def main():
  hmg=out/'hmg-classes';wireless_api=out/'wireless-api';oem=out/'oem-stubs';classes=out/'mod-classes';tests=out/'tests'
  for p in (hmg,wireless_api,oem,classes,tests):
   if p.exists():shutil.rmtree(p)
- compile_java(list((up/'core/runtime/java').rglob('*.java'))+list((up/'core/runtime/stubs').rglob('*.java')),hmg,[a.android_jar,a.json_jar],java)
+ # as HMG-API's own build.sh compiles it (--release 8), which 2.0's source needs; this mod's stays Java 7
+ compile_java(list((up/'core/runtime/java').rglob('*.java'))+list((up/'core/runtime/stubs').rglob('*.java')),hmg,[a.android_jar,a.json_jar],java,'8')
  api_source=a.wireless_source/'wireless-carplay-aa/src/hmgapi/mods/wireless/api'
  api_files=list(api_source.rglob('*.java'))
  if not api_files:raise SystemExit('No Wireless CarPlay API sources under '+str(api_source))
@@ -84,7 +85,12 @@ def main():
  archive(mod,dist/(name+'.zip'));shutil.copyfile(dist/(name+'.zip'),stage/'payload/mod.zip')
  for entry in config['profiles']:
   lines.append(' '.join([entry['prefix'],entry['firmware'],'mod.zip',md5(stage/'payload/mod.zip')]))
- run(java/'java','-cp',':'.join(map(str,[hmg,tests])),'ReleasePlanHost',up,out,a.wireless_source)
+ maps=up/'maps'
+ if (maps/'base').is_dir():
+  # compact maps (since 1.1.0-rc.3): expanded with that source's own tool, as its build.sh does for the car
+  if (out/'maps').exists():shutil.rmtree(out/'maps')
+  run(os.sys.executable,up/'tools/maplib.py','expand',out/'maps',maps);maps=out/'maps'
+ run(java/'java','-cp',':'.join(map(str,[hmg,tests])),'ReleasePlanHost',up,maps,out,a.wireless_source)
  (stage/'payload/profiles.tsv').write_text('\n'.join(lines)+'\n');(stage/'payload/native-md5.txt').write_text(''.join(n+' '+h+'\n' for n,h in config['native_md5'].items()))
  run(os.sys.executable,R/'tests/test-hmgapi-package.py','--java',java/'java','--wireless-source',a.wireless_source)
  package=testing/(name+'-nemesis-package.zip');archive(stage,package)
