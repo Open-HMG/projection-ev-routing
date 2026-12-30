@@ -26,7 +26,7 @@
     }
   ],
   "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing", "wireless-carplay-aa <2.1.0"],
-  "replaces": ["egmp-carplay-ev-routing <1.0.0"],
+  "replaces": ["egmp-carplay-ev-routing <1.0.0", "egmp-aa-ev-standalone <1.0.0"],
   "nemesis_conflicts": ["hmgapi.egmp-aa-ev-standalone", "aa.ev.model", "hmgapi.egmp-carplay-ev-routing", "carplay.ev-routing"],
   "system": [
     {

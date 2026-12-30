@@ -17,6 +17,13 @@
                          the energy model's recipe for the same library build, since HMG-API
                          applies one recipe per library for a mod. No "requires", and so no
                          CarPlay half. Each conflicts with the other.
+                         It is for HMG-API 1.x units, which can't take the full build. On 2.0 the
+                         full build does all of this without the Wireless mod too, and "replaces"
+                         this one: the catalogue offers it to this one's owners and swaps them. So
+                         don't list a 0.9 standalone in HMG-API's catalogue (2.0 owners would be
+                         offered both); its zip is for 1.x owners to install from USB. Its "hmgapi"
+                         stays open upwards on purpose: with an upper bound HMG-API's own update to
+                         2.0 would be refused, or this mod left not loading, before the swap.
 
   variants.py <full|standalone> <out dir>    writes mod.json and settings.json there
 """
