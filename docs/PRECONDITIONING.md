@@ -53,7 +53,7 @@ Before the first command of a request goes out, the relay writes the journal `st
 
 Should the journal be lost or damaged, `conditioning.owned` beside it, which is written before each start too, or the damaged file itself still leads to the cancel; which route it was isn't known then, and none is barred. With a journal that can't be read at all there is no automatic start until the service restarts (`journal`). A cancel HMG-API doesn't answer is tried again every minute after the first 12 tries.
 
-A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. A start asks for the holder too, before `conditioning.owned` is written: where the owner hasn't allowed the command HMG-API doesn't name the holder, and after a crash that record alone would have ended another mod's request. Status and stop are two calls, which leaves a gap of some milliseconds.
+A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. A start asks for the holder too, before `conditioning.owned` is written: where the owner hasn't allowed the command HMG-API doesn't name the holder, and after a crash that record alone would have ended another mod's request. Status and stop are two calls, which leaves a gap of some milliseconds. Once the owner has withdrawn the permission HMG-API doesn't name the holder either, so the stop goes by our own record; in rare cases that can end a request another mod has just started.
 
 While the relay is down, HMG-API goes on with the last distance and time (it is restarted after 1 s, and later the more often it fails).
 

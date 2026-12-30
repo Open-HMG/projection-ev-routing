@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
  * Any mod may stop the conditioning, so a stop is sent only while HMG-API names this mod as
  * its holder. The status and the stop are two calls: that narrows the window in which
  * somebody else takes over, it doesn't close it.
+ * Without the owner's permission HMG-API doesn't name the holder; the stop then goes by
+ * conditioning.owned alone.
  */
 final class RelayVehicle implements PrecondCore.Vehicle {
     static final String READY = "hv.ready", SETTING = "hv.conditioning", INDICATOR = "hv.conditioning_active";
