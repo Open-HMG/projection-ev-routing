@@ -228,11 +228,17 @@ public class VehicleSource {   // not final: the host test stands in for the car
         return true;
     }
     static final int REFERENCE_WH=77400;
-    /** the iPhone asks for the status (each time it does, not only once per connection): the learned values (useLearned, useConsumption), and no old auxiliary samples */
+    /**
+     * The iPhone asks for the status (each time it does, not only once per connection): the learned
+     * values (useLearned, useConsumption), and no old auxiliary samples. A relay that says nothing
+     * usable about the consumption now: the profile's own until it does (refresh), not the last
+     * session's, whose factor may be below 1.
+     */
     public synchronized boolean startSession(RelayState.Learned learned){
         long now=now();auxiliaryAverage.restartIfStale(now);
         sessionAt=now;consumptionAskedAt=now;factorSet=false;coldSet=false;coldMoved=false;batterySettled=false;
         if(learned!=null)useConsumption(learned.consumption);
+        if(!factorSet)profileConsumption();
         return useLearned(learned);
     }
     boolean wantsConsumption(){return learnedConsumption;}
@@ -287,6 +293,11 @@ public class VehicleSource {   // not final: the host test stands in for the car
             if(!why.equals(consumptionRefused))consumptionEvent=why;
             consumptionRefused=why;
         }
+    }
+    private void profileConsumption(){
+        if(consumptionFactor==1 && coldWhPerKm==0)return;
+        consumption=consumptionBase;consumptionFactor=1;coldWhPerKm=0;
+        if(consumptionEvent==null)consumptionEvent="consumption: the profile's, until the relay service says what this car has learned";
     }
     /** the contract with this factor and cold; with neither, the profile's own string */
     private String consumption(double factor,double cold) throws Exception {

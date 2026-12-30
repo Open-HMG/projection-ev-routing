@@ -254,6 +254,20 @@ public final class ProducerHost {
         check(said!=null && said.indexOf("learned consumption not used")==0,"... logged: "+said);
         for(int s=0;s<100;s+=10)wrong.next(relay,10);check(wrong.takeBatterySelectionEvent()==null,"... once");
         relay.values.put("consumption","1 203.2 41 0.0 15");wrong.next(relay,10);check(wrong.consumptionFactor()<1,"... and a good one is still taken after it");
+        // the phone again, and the relay down or saying nonsense: the profile's values, not the last session's
+        for(int nonsense=0;nonsense<2;nonsense++){
+            Car again=new Car(profile,0);relay.values.put("consumption","1 203.2 41 45.9 -7");again.begin(relay);again.poll();
+            check(again.consumptionFactor()<1 && again.coldWhPerKm()==45.9,"a session with learned values");
+            while(again.takeBatterySelectionEvent()!=null){}
+            if(nonsense==1)relay.values.put("consumption","1 203.2 41 271 -40");else relay.down=true;
+            again.clock+=3600000000000L;again.begin(relay);
+            check(again.consumptionFactor()==1 && again.coldWhPerKm()==0 && Arrays.equals(again.poll().consumption,today),"the next one without: the profile's own bytes");
+            said=again.takeBatterySelectionEvent();check(said!=null && said.indexOf(nonsense==1?"learned consumption not used":"consumption: the profile's, until")==0,"... logged: "+said);
+            for(int s=0;s<60;s+=10)again.next(relay,10);
+            check(again.consumptionFactor()==1 && again.coldWhPerKm()==0 && again.takeBatterySelectionEvent()==null,"... and kept, logged once");
+            relay.down=false;relay.values.put("consumption","1 203.2 41 40.0 -5");again.next(relay,10);
+            check(again.consumptionFactor()<1 && again.coldWhPerKm()==40,"... until the relay answers");
+        }
         // the setting off: nothing asked, nothing changed
         Car off=new Car(profile,0,false);relay.asked=0;off.begin(relay);for(int s=0;s<600;s+=10)off.next(relay,10);
         check(Arrays.equals(off.poll().consumption,today) && relay.asked==0,"carplay_learned_consumption off: today's bytes, the relay isn't asked for it");
