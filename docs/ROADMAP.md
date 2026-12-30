@@ -6,6 +6,20 @@ Planned additions, roughly in priority order. Each links to what we already know
 
 HMG Leafia Plus is archived; its successor HMG-API hooks the car's apps while they run instead of replacing their files. `hmgapi-mod/` is this project as an HMG-API mod: the energy model, preconditioning and logs, with firmware support through HMG-API's hook maps (US Ioniq 5 260507 or newer, and US Ioniq 6 260903). Next: test the complete mod on both cars, collect Ioniq 6 logs to replace the conservative Ioniq 5 road-load baseline, and add a recipe for each other Android Auto library build. See [HMG-API-COMPARISON](HMG-API-COMPARISON.md).
 
+Since then a test build has run on one car (a US Ioniq 5, Android Auto).
+
+## 0.05 One learner and one preconditioning controller for both phones (0.9.0, built, not yet on a car)
+
+Android Auto and CarPlay plan with the same learned values, and one controller in the relay service preconditions for both ([PRECONDITIONING](PRECONDITIONING.md#in-the-hmg-api-mod)). Next is the [car test](CAR-TEST-0.9.md). Preconditioning for Apple Maps (`precond_carplay`) ships **off** and turns on by default only if the iPhone parts of that test pass.
+
+Later, in no order:
+- **DC learning without a route:** tell a fast charger from the charge itself. Needs real charging logs first, as does a stricter rule for which stations count.
+- **The car's own consumption by speed** for Apple Maps, and lowering its figures by more than 10 %.
+- **An Ioniq 6 charge curve.** It has the Ioniq 5's.
+- **The same rounding and low-battery level on both phones.** Apple Maps gets the battery % rounded down.
+- **Hand-picked chargers in Apple Maps** (its stop type 1), which may come without the charger's power: once we know what the iPhone sends for them.
+- **An HMG-API end for a request whose mod is gone:** if the relay service failed again and again, HMG-API would keep its last request until the car leaves READY.
+
 ## 0.1 Maps' battery % matches the dash (done, 0.7.0)
 
 Android Auto sensor 26 carries a curve from Maps' own battery % (energy ÷ capacity) to the car's. Found in Maps' code and confirmed on the car (2026-11-10); details in [ENERGY-MODEL](ENERGY-MODEL.md#battery--curve-sensor-26-2026-11-10). Next: the Ioniq 6 recipe with sensor 26, and the 2 % zero point from low-SOC logs.

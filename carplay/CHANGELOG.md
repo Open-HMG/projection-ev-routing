@@ -5,6 +5,18 @@
 - A BMS capacity no bundled profile matches no longer leaves Apple Maps without EV data: the nearest profile is scaled to the capacity reported, and logged as an estimate. The reported capacity is what's sent.
 - A battery-capacity setting this car has no profile for (72.6 kWh on an EV6, say) is logged and left out, instead of keeping the mod from starting.
 
+In the combined mod only (nothing below has been tried with an iPhone or on a car yet):
+
+- Apple Maps' consumption figures follow what the mod measured on this car's highway drives (0.90 to 1.30 times the bundled ones), and get the extra for cold weather Google Maps gets. Setting `carplay_learned_consumption`, on.
+- The plugs come from the *Charging plugs* and NACS settings, as for Google Maps, through the identification API's second or third version. They used to be CCS1 and J1772 everywhere.
+- The EV log has what was sent to the iPhone (`cp_*` columns).
+- Battery preconditioning for Apple Maps, **off by default** (`precond_carplay`: Off, Watch only, On). The car asks the iPhone for the charging facts of its route (stop type, stations' power) and reads the next stop's distance and time; the mod's relay service decides, as for Google Maps. Watch only writes it to the log and asks nothing of the car. If the library isn't as expected or another mod changed it, nothing is changed and the rest goes on.
+- Two crashes of the CarPlay service in a row turn that reading off, with a line in the log.
+- A route that begins while Apple Maps still loads it is told to the relay as new, not with the last route's time.
+- With that setting on Watch only or On, the car tells the iPhone it takes route guidance, as turn-by-turn mods do.
+
+The separate mod (`egmp-carplay-ev-routing`) has none of these and changes nothing in the library.
+
 # 0.5.3 — experimental
 
 - Accept Wireless CarPlay + Android Auto 3.x (`>=2.2.0-rc.4 <4.0.0-0`). Wireless 3.0 moves turn-by-turn to its own mod (Phone Turn-by-Turn) and keeps the shared CarPlay identification API this mod uses. 4.0.0 pre-releases are not accepted.
