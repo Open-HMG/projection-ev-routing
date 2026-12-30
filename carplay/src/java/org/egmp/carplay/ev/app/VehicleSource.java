@@ -44,8 +44,10 @@ public class VehicleSource {   // not final: the host test stands in for the car
     /** carplay_learned_consumption; off: the profile's values as they are */
     private final boolean learnedConsumption;
     private long sessionAt,coldAt,consumptionAskedAt;
-    /** this session has its factor, has a cold from a temperature, and has had its one free change of it */
+    /** this session has its factor, has a cold from a temperature, and has had its one free change of it (or needs none) */
     private boolean factorSet,coldSet,coldMoved;
+    /** what the factor came from, for the log: later values may say more stretches, the factor stays */
+    private String factorFrom;
     /** this session's capacity and curve are read (or the relay has none): they stay */
     private boolean batterySettled;
     private String consumptionEvent,consumptionRefused,learnedRefused;
@@ -253,15 +255,21 @@ public class VehicleSource {   // not final: the host test stands in for the car
     /**
      * What the Android Auto half says about this car's consumption (ModelContracts.parseConsumption):
      * the ten values times the factor for what it learned, plus the cold. The factor is the
-     * session's; the cold moves by the rules at COLD_STEP_WH_PER_KM. A value that can't be right
-     * changes nothing, and is logged once.
+     * session's; the cold moves by the rules at COLD_STEP_WH_PER_KM. A value without a temperature
+     * (Google's app has read none since it started) leaves the cold as it is, but one that has been
+     * in use since the session started may then be the last drive's: the next temperature is taken
+     * as the session's first, however late. A value that can't be right changes nothing, and is
+     * logged once.
      */
     synchronized void useConsumption(String value){
         if(!learnedConsumption || value==null)return;
         try {
             double[] v=ModelContracts.parseConsumption(value);long now=now();
             double factor=factorSet?consumptionFactor:ModelContracts.consumptionFactor(v[0],(int)v[1],bundledConsumption),cold=coldWhPerKm;
-            boolean temperature=!Double.isNaN(v[3]),free=false;   // none read yet: the cold in use stays
+            String from=factorSet?factorFrom:v[1]>0?(int)v[1]+" highway stretches, "+v[0]+" Wh/km at 100 to 140 km/h":"nothing learned yet";
+            boolean temperature=!Double.isNaN(v[3]),free=false;
+            // the cold may be the last drive's, and what replaces it is today's: that is the free change
+            if(!temperature && coldSet && !coldMoved){coldSet=false;coldMoved=true;}
             if(temperature){
                 double change=Math.abs(v[2]-cold);
                 free=coldSet && !coldMoved && change>0 && now-sessionAt<=COLD_FREE_NS;
@@ -270,12 +278,10 @@ public class VehicleSource {   // not final: the host test stands in for the car
             boolean moved=cold!=coldWhPerKm;
             if(factor!=consumptionFactor || moved){
                 consumption=consumption(factor,cold);
-                consumptionEvent="consumption: the profile's x "+Math.round(factor*1000)/1000.0+" ("
-                    +(v[1]>0?(int)v[1]+" highway stretches, "+v[0]+" Wh/km at 100 to 140 km/h":"nothing learned yet")
-                    +"), cold +"+cold+" Wh/km"+(Double.isNaN(v[3])?"":" at "+Math.round(v[3])+" C");
+                consumptionEvent="consumption: the profile's x "+Math.round(factor*1000)/1000.0+" ("+from+"), cold +"+cold+" Wh/km"+(Double.isNaN(v[3])?"":" at "+Math.round(v[3])+" C");
             }
             if(moved || temperature && !coldSet)coldAt=now;
-            coldMoved|=free;coldSet|=temperature;factorSet=true;consumptionFactor=factor;coldWhPerKm=cold;consumptionRefused=null;
+            coldMoved|=free;coldSet|=temperature;factorSet=true;factorFrom=from;consumptionFactor=factor;coldWhPerKm=cold;consumptionRefused=null;
         } catch(Exception bad){
             String why="learned consumption not used: "+bad.getMessage();
             if(!why.equals(consumptionRefused))consumptionEvent=why;

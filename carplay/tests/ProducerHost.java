@@ -212,6 +212,8 @@ public final class ProducerHost {
         relay.values.put("consumption","1 210.0 60 40.0 -5");winter.next(relay,50);
         check(winter.coldWhPerKm()==40 && Math.abs(winter.consumptionFactor()-0.9811)<0.0002,"today's temperature in the first two minutes: taken, the factor stays");
         relay.values.put("consumption","1 210.0 60 37.0 -4");winter.next(relay,20);check(winter.coldWhPerKm()==40,"... once only");
+        String moved=null;for(String e;(e=winter.takeBatterySelectionEvent())!=null;)moved=e;
+        check(moved!=null && moved.equals("consumption: the profile's x 0.981 (41 highway stretches, 203.2 Wh/km at 100 to 140 km/h), cold +40.0 Wh/km at -5 C"),"the log says what the session's factor came from, not what is learned by now: "+moved);
         relay.values.put("consumption","1 210.0 60 60.0 -9");for(int s=0;s<840;s+=10)winter.next(relay,10);
         check(winter.coldWhPerKm()==40,"a big step held for 15 minutes after the last change");
         for(int s=0;s<120;s+=10)winter.next(relay,10);check(winter.coldWhPerKm()==60,"... then taken");
@@ -232,6 +234,19 @@ public final class ProducerHost {
         Car late=new Car(profile,0);relay.values.put("consumption","1 - 0 0.0 -");late.begin(relay);
         for(int s=0;s<300;s+=10)late.next(relay,10);relay.values.put("consumption","1 - 0 45.9 -7");for(int s=0;s<60;s+=10)late.next(relay,10);
         check(late.coldWhPerKm()==45.9 && late.consumptionFactor()==1,"the first temperature after five minutes: taken");
+        // the last drive's cold, no temperature yet, then today's after the two minutes: that one is the first
+        for(double real:new double[]{47.6,11}){
+            Car stale=new Car(profile,0);relay.values.put("consumption","1 - 0 0.0 15");stale.begin(relay);
+            stale.next(relay,10);relay.values.put("consumption","1 - 0 0.0 -");for(int s=0;s<110;s+=10)stale.next(relay,10);
+            relay.values.put("consumption","1 - 0 "+real+" -7");for(int s=0;s<70;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"today's cold after a stored one, late: taken, "+real);
+            relay.values.put("consumption","1 - 0 "+(real+5)+" -8");for(int s=0;s<3600;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"... and the rules hold from there");
+            // Google's app started again mid-drive: no temperature for a moment, but the cold in use is today's
+            relay.values.put("consumption","1 - 0 0.0 -");for(int s=0;s<60;s+=10)stale.next(relay,10);
+            relay.values.put("consumption","1 - 0 "+(real+5)+" -8");for(int s=0;s<3600;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"... also after a value without a temperature");
+        }
         // values that can't be right
         Car wrong=new Car(profile,0);relay.values.put("consumption","1 203.2 41 271 -40");wrong.begin(relay);
         check(Arrays.equals(wrong.poll().consumption,today) && wrong.takeBatterySelectionEvent()!=null,"a cold out of range: refused whole, the profile's values");

@@ -14,7 +14,7 @@ The cold's share of the consumption may change during a session:
 
 - once, by any amount, in the first two minutes: the relay may still hold the last drive's temperature when the session starts;
 - after that only by 14.7 Wh/km or more (50 N of road load, from where Google Maps re-plans), and at most once in 15 minutes;
-- never for want of a temperature: the one in use stays. The first temperature of a session is always taken, however late.
+- never for want of a temperature: the one in use stays. The first temperature of a session is always taken, however late. If the Android Auto half says it has read none since it started, a cold in use since the session began may be the last drive's, so the next temperature counts as the first (once per session).
 
 It is asked for with every status in the first two minutes, then once a minute.
 
