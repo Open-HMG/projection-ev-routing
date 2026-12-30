@@ -41,8 +41,8 @@
                   "PUEV22.KOR.", "PUEV24.KOR.", "PUEV26.KOR.", "TAMEV.KOR."], "firmware": "260902" }
   ],
   "parts": [
-    {"id": "carplay", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV", "CVEV", "CEEV"]}},
-    {"id": "neev23", "when": "settings.carplay_ev", "system": {"model": ["NEEV23"]}},
+    {"id": "carplay", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV23SE", "NEEV", "CVEV", "CEEV"]}},
+    {"id": "neev23", "when": "settings.carplay_ev", "system": {"model": ["NEEV23", "NEEV23SE"]}},
     {"id": "neev", "when": "settings.carplay_ev", "system": {"model": ["NEEV"]}},
     {"id": "cvev", "when": "settings.carplay_ev", "system": {"model": ["CVEV"]}},
     {"id": "ceev", "when": "settings.carplay_ev", "system": {"model": ["CEEV"]}}

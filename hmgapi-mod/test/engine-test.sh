@@ -74,7 +74,7 @@ PY
 }
 eng() { set +e; out=$(HMGAPI_ROOT=$R HMGAPI_HOST=1 HMGAPI_PRODUCT=$P1 HMGAPI_ONEBIN=test_us java -cp "$CP" hmgapi.engine.Engine "$@" 2>&1); rc=$?; set -e; }
 
-PRODUCTS="NEEV23.USA.0000.V015.012.260507 NEEV.USA.0000.V015.012.260507 NEEV23.USA.0000.V016.010.260903"
+PRODUCTS="NEEV23.USA.0000.V015.012.260507 NEEV23SE.USA.0000.V015.012.260507 NEEV.USA.0000.V015.012.260507 NEEV23.USA.0000.V016.010.260903"
 # and every other E-GMP car whose map the SDK's HMG-API has
 for e in "kia/ev6/usa/260507 CVEV.USA.0000.V015.012.260507" "kia/ev6/can/260206 CVEV.CAN.0000.V015.010.260206" \
          "hyundai/neev/can/260206 NEEV.CAN.0000.V015.010.260206" "hyundai/ceev/usa/260903 CEEV.USA.0000.V016.010.260903"; do
@@ -180,7 +180,7 @@ check_mod() {
         if [ $KIND = full ]; then
             # the CarPlay half's files (mod.json parts, patches.json): its four models only, each with its profile
             case $P in
-                NEEV23.*|NEEV.*) want=hyundai/ioniq-5 ;;
+                NEEV23.*|NEEV23SE.*|NEEV.*) want=hyundai/ioniq-5 ;;
                 CVEV.*) want=kia/ev6 ;;
                 CEEV.*) want=hyundai/ioniq-6 ;;
                 *) want= ;;
