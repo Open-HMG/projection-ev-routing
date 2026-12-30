@@ -59,6 +59,7 @@ public final class LearnedBackupTest {
         set(EvModelSender.class, "sCapacityLoaded", false);
         set(EvModelSender.class, "sCapacityEst", -1f);
         set(EvModelSender.class, "sCapacityGood", false);
+        set(EvModelSender.class, "sCapacitySavedWh", -1);
         LearnedBackup.setLearning(learning);
         RoadLearn.setEnabled(learning);
         ChargeLearn.setEnabled(learning);
@@ -191,6 +192,26 @@ public final class LearnedBackupTest {
         check("another model's: none restored",
                 restore(LearnedBackup.text("CVEV", all), none).startsWith("not restored: it is from another")
                 && read("capacity_wh") == null && RoadLearn.samples() == 0);
+
+        // ---- the learned capacity's own file: a slow drift is saved too
+        wipe();
+        write("capacity_wh", "70000 1\n");
+        restart(true);
+        float zero = 2f * EvModelTemplate.ENERGY_ZERO_PCT;
+        for (int i = 0; i < 60; i++) {   // 800 Wh less: at most 80 Wh a sample, never 100
+            EvModelSender.learnCapacityRow(180, Math.round(69200 * (180 - zero) / (200 - zero)));
+        }
+        int now = EvModelSender.capacityWh();
+        int saved = Integer.parseInt(read("capacity_wh").trim().split(" ")[0]);
+        check("a slow drift moves the estimate: " + now, now == 69200);
+        check("... and the file follows it to within 100 Wh: " + saved, Math.abs(saved - now) <= 100);
+        restart(true);
+        check("... so the next start goes on from there: " + EvModelSender.capacityWh(), Math.abs(EvModelSender.capacityWh() - 69200) <= 100);
+        long wrote = new File(dir, "capacity_wh").lastModified();
+        new File(dir, "capacity_wh").setLastModified(wrote - 100000);
+        wrote = new File(dir, "capacity_wh").lastModified();
+        EvModelSender.learnCapacityRow(180, Math.round(69200 * (180 - zero) / (200 - zero)));
+        check("nothing written while it stays put", wrote == new File(dir, "capacity_wh").lastModified());
 
         // ---- learning off
         wipe();

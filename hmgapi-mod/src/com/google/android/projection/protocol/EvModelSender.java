@@ -68,6 +68,8 @@ public final class EvModelSender {
     private static float sCapacityEst = -1f;             // <0: none yet (CAP_LOCK)
     private static boolean sCapacityGood;                // from >= 60% samples
     private static boolean sCapacityLoaded;
+    private static int sCapacitySavedWh = -1;            // the estimate CAP_FILE has (CAP_LOCK), -1: none
+    private static final int CAP_SAVE_STEP_WH = 100;     // saved again once this far from that
     private static int sEnergyRaw = -1;                  // last valid 0x31 raw
 
     private static final int MIN_ENERGY_WH = 500;  // Maps drops models with 0
@@ -745,12 +747,14 @@ public final class EvModelSender {
             if (sample < CAP_MIN_WH || sample > CAP_MAX_WH) {
                 return;
             }
-            int before = Math.round(sCapacityEst);
             boolean upgrade = good && !sCapacityGood;
             sCapacityEst = sCapacityEst < 0 || upgrade ? sample
                     : sCapacityEst + CAP_ALPHA * (sample - sCapacityEst);
             sCapacityGood |= good;
-            if (upgrade || Math.abs(Math.round(sCapacityEst) - before) >= 100) {
+            // against what was last saved, not the sample before: a slow drift moves the estimate
+            // a few Wh a sample, and would never be saved
+            if (upgrade || sCapacitySavedWh < 0
+                    || Math.abs(Math.round(sCapacityEst) - sCapacitySavedWh) >= CAP_SAVE_STEP_WH) {
                 saveCapacity();
             }
         }
@@ -808,6 +812,7 @@ public final class EvModelSender {
                 int v = Integer.parseInt(f2[0]);
                 if (v >= CAP_MIN_WH && v <= CAP_MAX_WH) {
                     sCapacityEst = v;
+                    sCapacitySavedWh = v;
                     sCapacityGood = f2.length > 1 && "1".equals(f2[1]);
                     Log.i(TAG, "learned capacity loaded: " + v + " Wh"
                             + (sCapacityGood ? "" : " (low-SOC samples)"));
@@ -847,8 +852,10 @@ public final class EvModelSender {
     private static void saveCapacity() {
         java.io.File f = appFile(CAP_FILE);
         if (f == null) {
-            return;
+            return;   // no app context yet: tried again with the next sample
         }
+        // also when the write fails: tried again CAP_SAVE_STEP_WH on, not every few seconds
+        sCapacitySavedWh = Math.round(sCapacityEst);
         try {
             java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
             java.io.FileWriter w = new java.io.FileWriter(tmp);
