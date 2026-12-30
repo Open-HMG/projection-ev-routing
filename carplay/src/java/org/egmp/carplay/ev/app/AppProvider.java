@@ -12,6 +12,8 @@ public final class AppProvider {
     private final LoadedApp app;
     private final Object service;
     private final VehicleSource source;
+    /** carplay_learned_consumption: nothing takes it yet */
+    private final boolean learnedConsumption;
     private final Subscription subscription=new Subscription();
     private IIap2Service binder;
     private Thread worker;
@@ -20,21 +22,23 @@ public final class AppProvider {
     private String lastFailure;
     private final IIap2Listener listener=new IIap2Listener.Stub(){
         public void connected(int component,String serial){subscription.connected(component);}
-        public void disconnected(int component){if(subscription.disconnected(component))release();}
+        public void disconnected(int component){if(subscription.disconnected(component)){release();phoneGone();}}
         public void notify(int what,int a,int b,Iap2NotiMsg msg){
             if(what==15)begin();
             else if(what==16){subscription.stop();release();}
         }
     };
-    private AppProvider(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh) throws Exception {
-        this.mod=mod;this.app=app;this.service=service;source=new VehicleSource(service,profile,batteryCapacityOverrideWh);
+    private AppProvider(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh,boolean learnedConsumption) throws Exception {
+        this.mod=mod;this.app=app;this.service=service;this.learnedConsumption=learnedConsumption;source=new VehicleSource(service,profile,batteryCapacityOverrideWh);
     }
-    public static synchronized void start(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh) throws Throwable {
+    /** learnedConsumption: the carplay_learned_consumption setting; nextStop: precond_carplay, "off", "watch" or "on" */
+    public static synchronized void start(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh,boolean learnedConsumption,String nextStop) throws Throwable {
         if(instance!=null)return;
-        AppProvider next=new AppProvider(mod,app,service,profile,batteryCapacityOverrideWh);
+        AppProvider next=new AppProvider(mod,app,service,profile,batteryCapacityOverrideWh,learnedConsumption);
         next.logBattery();   // what the capacity setting did, before anything can fail
         try {
         int opened=NativeBridge.open();if(opened!=0)throw new IllegalStateException("native open="+opened);
+        NextStop.start(mod,app,service,nextStop);
         Object raw=Points.call(app.classLoader,"iap2.service.on_bind",service,new Intent());
         next.binder=IIap2Service.Stub.asInterface((IBinder)raw);
         Iap2ListenerInfo info=new Iap2ListenerInfo();info.onSetListenerName("CarPlayEV");info.onSetSupportType(0x100);
@@ -96,9 +100,16 @@ public final class AppProvider {
             synchronized(lock){NativeBridge.reset();}
         } catch(Throwable error){mod.error("CarPlayEV release",error);}
     }
+    /** The phone is gone, not just done with the vehicle status (release()): its route facts go too. */
+    private void phoneGone(){
+        try {
+            Object lock=Points.get(app.classLoader,"iap2.service.native_lock",null);
+            synchronized(lock){NextStop.phoneGone();}
+        } catch(Throwable error){mod.error("CarPlayEV next stop",error);}
+    }
     private synchronized void close(){
         if(closed)return;closed=true;subscription.close();if(worker!=null)worker.interrupt();release();
-        try{Object lock=Points.get(app.classLoader,"iap2.service.native_lock",null);synchronized(lock){NativeBridge.shutdown();}}catch(Throwable error){mod.error("native shutdown",error);}
+        try{Object lock=Points.get(app.classLoader,"iap2.service.native_lock",null);synchronized(lock){try{NextStop.stop();}finally{NativeBridge.shutdown();}}}catch(Throwable error){mod.error("native shutdown",error);}
         if(binder!=null)try{binder.Iap2SvcStopMain(listener);}catch(Throwable error){mod.error("listener unregister",error);}
     }
 }

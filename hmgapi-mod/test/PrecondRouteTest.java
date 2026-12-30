@@ -85,6 +85,7 @@ public final class PrecondRouteTest {
                 && Precond.remainingMeters() == 30000);
         String s = asked(relay);
         check(what + ": nothing asked of the car: " + s, s.isEmpty());
+        check(what + ": the route is Android Auto's", "aa".equals(Precond.source()));
         check(what + ": the state is off: " + Precond.stateName(), Precond.state() == PrecondCore.ST_OFF);
     }
 
@@ -137,7 +138,7 @@ public final class PrecondRouteTest {
         quiet("the setting on, not an E-GMP car", relay);
         refused("not an E-GMP car", relay);
         endRoute();
-        check("route ended: no charger", !Precond.navActive() && Precond.chargerKw() == -1);
+        check("route ended: no charger", !Precond.navActive() && Precond.chargerKw() == -1 && "".equals(Precond.source()));
 
         car(IONIQ5, false, false);
         route();

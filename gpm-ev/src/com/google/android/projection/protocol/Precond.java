@@ -107,6 +107,11 @@ public final class Precond {
         return c == null ? "" : c.waitCode();
     }
 
+    /** Whose route the getters above are about: "aa" (Google Maps) while it guides, else "". */
+    public static String source() {
+        return navActive() ? "aa" : "";
+    }
+
     // ---- entry points ----------------------------------------------------------
 
     public static void onSessionStart(Context ctx) {

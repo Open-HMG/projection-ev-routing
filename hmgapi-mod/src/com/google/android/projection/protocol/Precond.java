@@ -112,7 +112,20 @@ public final class Precond {
         return c == null ? "" : c.waitCode();
     }
 
+    /** Whose route the getters above are about: "aa" (Google Maps), "cp" (Apple Maps), "" no route. */
+    public static String source() {
+        return navActive() ? "aa" : "";
+    }
+
     // ---- entry points ----------------------------------------------------------
+
+    /**
+     * GPM's process started, and the route is read (HmgApiEntry.appLoaded): the place to
+     * follow the route state from then on, with no Android Auto session needed. Does
+     * nothing yet.
+     */
+    public static void watch() {
+    }
 
     /**
      * The owner's thresholds (HmgApiEntry, from the mod's settings, at start and on

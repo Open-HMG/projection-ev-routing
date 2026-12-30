@@ -190,6 +190,27 @@ public final class RelayTest {
         check("journal cleared", RelayService.answer(none, ownS, st0, "journal 0").equals("ok")
                 && RelayService.answer(none, ownS, st0, "journal").equals("ok 0"));
         check("journal: anything else refused", RelayService.answer(none, ownS, st0, "journal 2").startsWith("err"));
+        check("the consumption key: nothing yet, then kept as the others", RelayService.answer(none, ownS, st0, "get consumption").equals("ok -")
+                && RelayService.answer(none, ownS, st0, "put consumption 1 149.4 41 45.9 -7").equals("ok")
+                && RelayService.answer(none, ownS, st0, "get consumption").equals("ok 1 149.4 41 45.9 -7"));
+
+        // tell and hear: what one half tells the other now, in memory only
+        check("hear before anything is told: ok -", RelayService.answer(none, ownS, st0, "hear carplay").equals("ok -"));
+        check("tell", RelayService.liveAnswer(st0, "tell carplay 0 50000 -1", "tell carplay 0 50000 -1".split(" "), 100000).equals("ok"));
+        check("... heard with its age in seconds", RelayService.liveAnswer(st0, "hear carplay", "hear carplay".split(" "), 100999).equals("ok 0 0 50000 -1")
+                && RelayService.liveAnswer(st0, "hear carplay", "hear carplay".split(" "), 131000).equals("ok 31 0 50000 -1"));
+        check("a newer one takes its place", RelayService.answer(none, ownS, st0, "tell carplay 7 8").equals("ok")
+                && RelayService.answer(none, ownS, st0, "hear carplay").matches("ok [0-9]+ 7 8"));
+        check("tell takes the values put does, no others", RelayService.answer(none, ownS, st0, "tell carplay a name").startsWith("err bad value")
+                && RelayService.answer(none, ownS, st0, "tell carplay " + big).startsWith("err bad value")
+                && RelayService.answer(none, ownS, st0, "tell carplay").startsWith("err")
+                && RelayService.answer(none, ownS, st0, "hear carplay").endsWith(" 7 8"));
+        check("only its own keys", RelayService.answer(none, ownS, st0, "tell capacity_wh 1 1").startsWith("err unknown key")
+                && RelayService.answer(none, ownS, st0, "hear dc_curve").startsWith("err unknown key")
+                && RelayService.answer(none, ownS, st0, "put carplay 1").startsWith("err unknown key")
+                && RelayService.answer(none, ownS, st0, "tell").startsWith("err") && RelayService.answer(none, ownS, st0, "hear carplay 1").startsWith("err"));
+        check("neither fills the log; a put is still logged", RelayService.quiet("tell carplay 7 8") && RelayService.quiet("hear carplay")
+                && !RelayService.quiet("put road_scale 1 2"));
         check("the state never reaches HMG-API: " + none.calls, none.calls.isEmpty());
         try {
             java.io.File dir = java.nio.file.Files.createTempDirectory("relay-state").toFile();
@@ -199,6 +220,10 @@ public final class RelayTest {
             RelayService.State b = new RelayService.State(new java.io.File(dir, "state"));   // a restart
             check("kept across a restart (files in the data folder)", RelayService.answer(none, ownS, b, "get road_scale").equals("ok 18.5 20")
                     && RelayService.answer(none, ownS, b, "journal").equals("ok 1"));
+            RelayService.answer(none, ownS, b, "tell carplay 1 2");
+            check("what was told: heard, no file, gone after a restart", RelayService.answer(none, ownS, b, "hear carplay").endsWith(" 1 2")
+                    && !new java.io.File(dir, "state/carplay").exists()
+                    && RelayService.answer(none, ownS, new RelayService.State(new java.io.File(dir, "state")), "hear carplay").equals("ok -"));
             check("no temporary files left", !new java.io.File(dir, "state/road_scale.tmp").exists());
             RelayService.answer(none, ownS, b, "forget road_scale");
             RelayService.answer(none, ownS, b, "journal 0");
@@ -215,6 +240,9 @@ public final class RelayTest {
         check("system and root may ask anything", RelayService.allowed("stop", 1000, gpm, cp) && RelayService.allowed("journal 1", 0, gpm, cp));
         check("CarPlay may read", RelayService.allowed("get dc_curve", cp, gpm, cp) && RelayService.allowed("ping", cp, gpm, cp)
                 && RelayService.allowed("journal", cp, gpm, cp));
+        check("CarPlay may tell and hear", RelayService.allowed("tell carplay 1 2", cp, gpm, cp) && RelayService.allowed("hear carplay", cp, gpm, cp)
+                && RelayService.allowed("tell carplay 1 2", gpm, gpm, cp) && RelayService.allowed("hear carplay", gpm, gpm, cp)
+                && !RelayService.allowed("hear carplay", 10070, gpm, cp));
         check("CarPlay may not write or condition", !RelayService.allowed("put capacity_wh 1 1", cp, gpm, cp)
                 && !RelayService.allowed("forget dc_curve", cp, gpm, cp) && !RelayService.allowed("journal 0", cp, gpm, cp)
                 && !RelayService.allowed("start 30 20", cp, gpm, cp) && !RelayService.allowed("stop", cp, gpm, cp));

@@ -50,12 +50,19 @@ import hmgapi.client.HmgApi;
  *   dc_curve      "<Wh>:<W> ..." the DC charge curve Maps gets (block 4.1): 11
  *                 points, energy at this car's capacity, charger-side power,
  *                 learned where ChargeLearn has learned
+ *   consumption   what Apple Maps' consumption figures are adjusted by (nobody writes it yet)
  * A value is numbers, spaces, ':' and ';' only, at most State.MAX characters.
  * GPM writes them (the mod's SharedState, after each change); the CarPlay half
  * reads them.
  *
+ * And, in memory only (State.LIVE_KEYS, gone when the service restarts), what one half
+ * tells the other now, under the same rules for a value:
+ *
+ *   tell carplay <values>     -> ok
+ *   hear carplay              -> ok <age in s> <values>, or "ok -" when nothing was told
+ *
  * Who may ask (allowed()): GPM, system and root anything; the CarPlay service
- * app only ping, get and journal (reading). Anyone else is refused (the peer's
+ * app only ping, get, journal (reading), tell and hear. Anyone else is refused (the peer's
  * uid is checked).
  *
  * A stop goes to HMG-API only while this mod holds the conditioning request
@@ -202,10 +209,10 @@ public final class RelayService {
         return sp < 0 ? line : line.substring(0, sp);
     }
 
-    /** reads aren't logged: SharedState and the CarPlay half ask often */
+    /** reads aren't logged, nor what the halves tell each other: SharedState and the CarPlay half ask often */
     static boolean quiet(String line) {
         String v = verb(line);
-        return "ping".equals(v) || "get".equals(v) || "journal".equals(line);
+        return "ping".equals(v) || "get".equals(v) || "journal".equals(line) || "tell".equals(v) || "hear".equals(v);
     }
 
     /** a uid that may ask anything at all (allowed() then checks the request): GPM, system, root, the CarPlay app */
@@ -215,7 +222,8 @@ public final class RelayService {
 
     /**
      * May this uid make this request? GPM, system and root anything; the CarPlay
-     * service app (where it has a uid of its own) only reads: ping, get, journal.
+     * service app (where it has a uid of its own) only reads (ping, get, journal, hear)
+     * and tells what's kept in memory (tell).
      */
     static boolean allowed(String line, int uid, int gpm, int carplay) {
         if ((uid == gpm && gpm > 0) || uid == SYSTEM_UID || uid == 0) {
@@ -223,7 +231,7 @@ public final class RelayService {
         }
         if (uid == carplay && carplay > 0) {
             String v = verb(line);
-            return "ping".equals(v) || "get".equals(v) || "journal".equals(line);
+            return "ping".equals(v) || "get".equals(v) || "journal".equals(line) || "tell".equals(v) || "hear".equals(v);
         }
         return false;
     }
@@ -235,13 +243,17 @@ public final class RelayService {
      */
     static final class State {
         static final java.util.List<String> KEYS =
-                java.util.Arrays.asList("capacity_wh", "road_scale", "charge_curve", "dc_curve");
+                java.util.Arrays.asList("capacity_wh", "road_scale", "charge_curve", "dc_curve", "consumption");
+        /** told and heard, never written to a file */
+        static final java.util.List<String> LIVE_KEYS = java.util.Arrays.asList("carplay");
         static final int MAX = 600;
         static final String JOURNAL = "precond.journal";
         private static final java.util.regex.Pattern VALUE = java.util.regex.Pattern.compile("[0-9eE.:;+\\- ]{1," + MAX + "}");
 
         final java.io.File dir;
         private final java.util.Map<String, String> mem = new java.util.HashMap<String, String>();
+        private final java.util.Map<String, String> live = new java.util.HashMap<String, String>();
+        private final java.util.Map<String, Long> liveAt = new java.util.HashMap<String, Long>();
 
         State(java.io.File dir) {
             this.dir = dir;
@@ -300,6 +312,17 @@ public final class RelayService {
             if (f.isFile() && !f.delete()) {
                 throw new java.io.IOException("can't delete " + key);
             }
+        }
+
+        synchronized void tell(String key, String value, long now) {
+            live.put(key, value);
+            liveAt.put(key, now);
+        }
+
+        /** "<age in s> <value>", or null when nothing was told since the service started */
+        synchronized String hear(String key, long now) {
+            String v = live.get(key);
+            return v == null ? null : (now - liveAt.get(key)) / 1000 + " " + v;
         }
     }
 
@@ -369,7 +392,7 @@ public final class RelayService {
         }
     }
 
-    /** get, put, forget and journal (State): the answer, or null for any other request */
+    /** get, put, forget, journal, tell and hear (State): the answer, or null for any other request */
     static String stateAnswer(State state, String line, String[] w) throws java.io.IOException {
         String v = w[0];
         if ("journal".equals(v)) {
@@ -385,6 +408,9 @@ public final class RelayService {
                 return "ok";
             }
             return "err journal, journal 1 or journal 0";
+        }
+        if ("tell".equals(v) || "hear".equals(v)) {
+            return liveAnswer(state, line, w, android.os.SystemClock.elapsedRealtime());
         }
         if (!"get".equals(v) && !"put".equals(v) && !"forget".equals(v)) {
             return null;
@@ -409,6 +435,26 @@ public final class RelayService {
             return "ok";
         }
         return "err " + v + " " + w[1] + ": wrong number of values";
+    }
+
+    /** tell and hear (State.LIVE_KEYS); now: elapsedRealtime, which runs on while the unit sleeps */
+    static String liveAnswer(State state, String line, String[] w, long now) {
+        if (w.length < 2 || !State.LIVE_KEYS.contains(w[1])) {
+            return "err unknown key " + (w.length < 2 ? "" : w[1]);
+        }
+        if ("hear".equals(w[0]) && w.length == 2) {
+            String s = state.hear(w[1], now);
+            return "ok " + (s == null ? "-" : s);
+        }
+        if ("tell".equals(w[0]) && w.length > 2) {
+            String value = line.substring(line.indexOf(w[1]) + w[1].length()).trim();
+            if (!State.valid(value)) {
+                return "err bad value for " + w[1];
+            }
+            state.tell(w[1], value, now);
+            return "ok";
+        }
+        return "err " + w[0] + " " + w[1] + ": wrong number of values";
     }
 
     private static final java.util.regex.Pattern STATUS =

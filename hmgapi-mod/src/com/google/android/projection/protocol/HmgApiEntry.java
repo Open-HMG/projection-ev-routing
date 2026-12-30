@@ -296,6 +296,15 @@ public final class HmgApiEntry extends ModEntry {
         return out;
     }
 
+    /**
+     * The same plugs for the CarPlay half (its setPlugs), as AA's EvConnectorType: Apple Maps
+     * is told what Google Maps is. "auto" outside the listed regions: mod.json's pair.
+     */
+    static int[] carPlayPlugs(String setting, String product, boolean nacs) {
+        int[] c = connectors(setting, product, new int[] { CCS1, J1772 });
+        return nacs ? withConnector(c, NACS) : c;
+    }
+
     static boolean liveDataOn() {
         return on("live_data");
     }
@@ -370,12 +379,24 @@ public final class HmgApiEntry extends ModEntry {
         }
         try {
             ModEntry e = (ModEntry) Class.forName(CARPLAY_ENTRY).newInstance();
+            handPlugs(e, mod);
             e.zygoteInit(mod);
             sCarPlay = e;
         } catch (Throwable t) {
             // no profile for this model (mod.json parts), a Wireless mod before 2.2.0-rc.4
             // (no CarPlay identification API), ...: Android Auto is unaffected
             mod.error("CarPlay EV routing off on this unit: " + t, null);
+        }
+    }
+
+    /** the car's plugs to the CarPlay half, before its zygote work; without them it takes its profile's */
+    private static void handPlugs(ModEntry carPlay, ModContext mod) {
+        try {
+            carPlay.getClass().getMethod("setPlugs", int[].class).invoke(carPlay, (Object) carPlayPlugs(
+                    mod.settingString("ev_connectors", "auto"), EvDriveLog.prop("ro.build.product"),
+                    mod.settingBoolean("ev_connector_nacs", false)));
+        } catch (Throwable t) {
+            mod.error("CarPlay EV routing: the plugs setting isn't used", t);
         }
     }
 
@@ -448,6 +469,9 @@ public final class HmgApiEntry extends ModEntry {
         startEvRows();
         // what it learns, copied to the relay service for the mod's other processes (CarPlay)
         SharedState.start();
+        if (routeDataOn()) {
+            Precond.watch();
+        }
         final ClassLoader cl = app.classLoader;
 
         mod.hook(cl, "gpm.sensor_source.init", new MethodHook() {

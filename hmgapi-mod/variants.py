@@ -33,7 +33,21 @@ import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = "egmp-aa-ev-standalone"
 # the CarPlay half's settings (the full build only)
-CARPLAY_SETTINGS = ("carplay_ev", "battery_capacity_wh_override")
+CARPLAY_SETTINGS = ("carplay_ev", "precond_carplay", "carplay_learned_consumption", "battery_capacity_wh_override")
+# what the other settings' descriptions say about CarPlay, and the standalone build's words for it
+STANDALONE_TEXTS = {
+    "preconditioning": [
+        ("Applies to Google Maps; for Apple Maps see the CarPlay setting. ", ""),
+        ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
+         "Phone Turn-by-Turn, or this mod's own Android Auto library patch",
+         "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch")],
+    "ev_connectors": [
+        ("The plugs Maps is told the car takes, on both phones (Google Maps and Apple Maps), which",
+         "The plugs Google Maps is told the car takes, which"),
+        (" An iPhone may need to be paired with the car again after a change.", "")],
+    "ev_connector_nacs": [
+        (" Apple Maps needs the CarPlay Identity mod, and the iPhone may need to be paired with the car again.", "")],
+}
 # the CarPlay half's author (Isaac Wisdom, egmp-carplay-ev-routing): credited where it's in the build
 CARPLAY_AUTHORS = ("isaacwisdom",)
 
@@ -70,12 +84,9 @@ def standalone(mod, settings):
     for s in settings["settings"]:
         if s["key"] in CARPLAY_SETTINGS:
             continue
-        if s["key"] == "preconditioning":
-            old = ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
-                   "Phone Turn-by-Turn, or this mod's own Android Auto library patch")
-            assert old in s["description"], "settings.json preconditioning text changed: update variants.py"
-            s = dict(s, description=s["description"].replace(old,
-                "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch"))
+        for old, new in STANDALONE_TEXTS.get(s["key"], []):
+            assert old in s["description"], "settings.json %s text changed: update variants.py" % s["key"]
+            s = dict(s, description=s["description"].replace(old, new))
         keep.append(s)
     return mod, dict(settings, settings=keep)
 

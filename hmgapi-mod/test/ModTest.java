@@ -179,6 +179,9 @@ public final class ModTest {
         check("the owner's pick wins over the region", java.util.Arrays.equals(HmgApiEntry.connectors("ccs1", "SU2IEV.IND.0000.V102.001.260430", mj), mj)
                 && HmgApiEntry.connectors("ccs2", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CCS2
                 && HmgApiEntry.connectors("chademo", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CHADEMO);
+        check("the CarPlay half gets the same plugs", java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("auto", "CVEV.USA.0000.V015.012.260507", false), mj)
+                && java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("auto", "OSPEEV.BRA.0000.V100.001.260415", false), new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2})
+                && java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("ccs1", "", true), new int[] {HmgApiEntry.CCS1, HmgApiEntry.J1772, HmgApiEntry.NACS}));
         check("NACS still adds to the region's pair",
                 java.util.Arrays.equals(HmgApiEntry.withConnector(HmgApiEntry.connectors("auto", "SU2IEV.IND.0000.V102.001.260430", mj), HmgApiEntry.NACS),
                         new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2, HmgApiEntry.NACS}));
