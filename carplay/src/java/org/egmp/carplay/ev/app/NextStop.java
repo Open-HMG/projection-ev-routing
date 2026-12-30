@@ -164,7 +164,7 @@ final class NextStop {
         private int sid,route;
         private long seq;
         private int guide=ENDED,ends,updates;
-        /** elapsedRealtime of the last update the phone sent on the route: seen up to a poll late */
+        /** elapsedRealtime of the last update the phone sent on the route, or of its beginning: seen up to a poll late */
         private long updated;
         /** the relay knows of this session; it hasn't been told of the route's end */
         private boolean told,endUntold;
@@ -183,7 +183,9 @@ final class NextStop {
         void poll(int[] v,long now) {
             log(v,now);
             int was=guide;guide=NextStop.guide(v);
-            if(guide!=ENDED && (was==ENDED || v[ENDS]!=ends))route++;   // the second: ended and begun between two polls
+            // the second: ended and begun between two polls. A route's beginning is news itself, also while
+            // Apple still loads it: with the last route's time, or none, the relay would take it for old
+            if(guide!=ENDED && (was==ENDED || v[ENDS]!=ends)){route++;updated=now;}
             if(guide==ENDED && was!=ENDED)endUntold=true;
             ends=v[ENDS];
             if(v[UPDATES]!=updates){updates=v[UPDATES];if(guide==ACTIVE)updated=now;}

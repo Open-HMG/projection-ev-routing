@@ -10,6 +10,8 @@
 #    queue, the vehicle); precond/ReplayCore: PrecondTest and PrecondConfigTest once more,
 #    through all of it; precond/precond-sim.sh: against HMG-API's own rules and a simulated
 #    car, with each safety rule taken out in turn
+#  - precond/CpFactsContractTest: the CarPlay half's NextStop, its line to the relay service,
+#    and that same simulated car: the two halves are built apart and share only the line
 #  - SocCurveTest: the battery % curve message (sensor 26), as Maps reads it
 #  - ModTest: sensor 23, EvCar without a hook map
 #  - RelayTest: the relay service's answers, who may ask, and the state it keeps
@@ -80,6 +82,12 @@ for t in PrecondTest PrecondConfigTest; do
     java -cp "$R/classes:$CP" com.google.android.projection.protocol.$t
 done
 CP="$CP" sh hmgapi-mod/test/precond/precond-sim.sh
+# the CarPlay half's NextStop into the relay's side, and PrecondSim's car behind it
+CPN=carplay/src/java/org/egmp/carplay/ev/app
+mkdir -p "$OUT/cp-facts"
+javac -nowarn -cp "$OUT/precond-sim/classes:$CP" -d "$OUT/cp-facts" "$CPN/NextStop.java" "$CPN/StartGuard.java" "$CPN/NativeBridge.java" \
+    hmgapi-mod/test/precond/CpPhone.java hmgapi-mod/test/precond/CpFactsContractTest.java
+java -cp "$OUT/cp-facts:$OUT/precond-sim/classes:$CP" com.google.android.projection.protocol.CpFactsContractTest
 java -cp "$CP" dev.egmp.aaev.RelayTest
 javac -nowarn -cp "$CP" -d "$OUT/accepted" hmgapi-mod/test/accepted/*.java
 java -cp "$OUT/accepted:$CP" dev.egmp.aaev.AcceptedSocketTest

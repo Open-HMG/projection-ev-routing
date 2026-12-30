@@ -94,6 +94,12 @@ public final class NextStopHost {
         v=stop(1,3,9,150000,50000,2000);v[19]=1;f.poll(v,65000);same(said(r),"3 1 1:150:-:-:9 50000:2000","third, between two polls");
         v=v.clone();v[1]++;v[7]=10;f.poll(v,70000);same(said(r),"3 1 1:150:-:-:a 50000:2000","another stop: the same route");
 
+        // one that begins while Apple still loads it: its beginning is the news, and no update after that is
+        f.poll(stop(0,-1,10,0,-1,-1),71000);v=stop(3,3,11,150000,60000,2000);v[1]=40;f.poll(v,72000);
+        same(said(r),"4 2 1:150:-:-:b 60000:2000","loading");same(facts(r.last())[5],"72000","its beginning");
+        v=v.clone();v[1]++;f.poll(v,74000);same(facts(r.last())[5],"72000","not yet on the route");
+        v=v.clone();v[1]++;v[10]=1;f.poll(v,75000);same(facts(r.last())[5],"75000","on it");
+
         // the phone goes: another session, its routes from 1
         String sid=facts(r.last())[1];
         f.bye();same(r.last(),"bye cp "+sid,"goodbye");
