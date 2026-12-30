@@ -9,6 +9,8 @@ import java.util.Map;
  * Host test for what GPM hands the relay service (hmgapi-mod/test/run.sh):
  *  - SharedState: the DC curve as Maps gets it (block 4.1), and the requests that bring
  *    the relay's copy up to date: only changes, a forget once, a relay that isn't up;
+ *  - consumption: what Apple Maps' figures are adjusted by, learned and cold, and what the
+ *    CarPlay half tells, handed to the EV log;
  *  - Precond.SharedJournal: the local journal still decides, the relay's copy is best
  *    effort, and a copy left by an earlier process makes the next one cancel.
  */
@@ -91,7 +93,7 @@ public final class SharedStateTest {
         now.put("charge_curve", null);
         now.put("dc_curve", model);
         check("the first round: puts what there is, forgets what there isn't (a copy from before learning was turned off)",
-                SharedState.sync(now, relay) == 4 && relay.got.toString().equals("[put capacity_wh 62900 1, forget road_scale, forget charge_curve, put dc_curve " + model + "]"));
+                SharedState.sync(now, relay) == 5 && relay.got.toString().equals("[put capacity_wh 62900 1, forget road_scale, forget charge_curve, put dc_curve " + model + ", forget consumption]"));
         relay.got.clear();
         check("nothing changed: nothing sent", SharedState.sync(now, relay) == 0 && relay.got.isEmpty());
         now.put("road_scale", "18.9 20");
@@ -125,6 +127,55 @@ public final class SharedStateTest {
         relay.got.clear();
         check("... and the refused one is asked again next round", SharedState.sync(now, relay) == 1
                 && relay.got.toString().equals("[put road_scale 19.1 21]"));
+
+        // ---- the consumption Apple Maps' figures are adjusted by
+        float a5 = 190f, c5 = 0.4f;   // the Ioniq 5's road load
+        check("nothing learned, no temperature: " + SharedState.consumption(a5, c5, null, 1f, Integer.MIN_VALUE),
+                "1 - 0 0.0 -".equals(SharedState.consumption(a5, c5, null, 1f, Integer.MIN_VALUE)));
+        check("nothing learned, mild", "1 - 0 0.0 15".equals(SharedState.consumption(a5, c5, null, 1f, 15)));
+        String cold = SharedState.consumption(a5, c5, new double[] {41 * 1.005, 41}, 1.003f, -7);
+        check("41 stretches at 1.005, -7 C: " + cold, cold.equals("1 203.2 41 47.7 -7"));
+        check("... which the relay takes", SharedState.shareable(cold));
+        // the level is Google's model: the same loss terms, by hand at one speed's worth of road load
+        double v = 120 / 3.6, one = ((a5 + c5 * v * v) * 1.06 + 300 / v + 40) / 3.6;
+        check("level near the 120 km/h value of the same model: " + one, Math.abs(SharedState.levelWhPerKm(1, a5, c5) - one) < 2);
+        check("... and it moves with the raw mean, not the damped scale",
+                SharedState.levelWhPerKm(1.3, a5, c5) > 1.25 * SharedState.levelWhPerKm(1, a5, c5));
+        // the coldest and highest it can say stays under what the CarPlay half takes
+        check("the coldest, at the highest scale: " + SharedState.consumption(a5, c5, null, RoadLearn.SCALE_MAX, -40),
+                "1 - 0 259.9 -40".equals(SharedState.consumption(a5, c5, null, RoadLearn.SCALE_MAX, -40)));
+        SharedState.resetForTest();
+        check("no temperature yet: none", SharedState.coldC(Float.NaN) == Integer.MIN_VALUE);
+        check("the first one", SharedState.coldC(5.4f) == 5);
+        check("2 C away: held", SharedState.coldC(3f) == 5 && SharedState.coldC(7f) == 5);
+        check("3 C away: taken", SharedState.coldC(2f) == 2);
+        check("unreadable: the last one", SharedState.coldC(Float.NaN) == 2);
+        SharedState.resetForTest();
+        check("shared with the rest", "1 - 0 0.0 -".equals(SharedState.current().get("consumption")));
+
+        // ---- what the CarPlay half tells, to the EV log
+        final String[] said = {"ok 4 0 74000 57300 77400 312 325 0.981 45.9 -1"};
+        Relay.Transport hears = new Relay.Transport() {
+            public String exchange(String r) throws Exception {
+                if (!"hear carplay".equals(r) || said[0] == null) {
+                    throw new java.io.IOException(r);
+                }
+                return said[0];
+            }
+        };
+        int cp = EvDriveLog.column("cp_result"), age = 4000;
+        SharedState.hearCarPlay(hears);
+        long at = EvCar.now();
+        Object[] row = EvDriveLog.buildRow(at);
+        check("cp_* from hear carplay", Integer.valueOf(0).equals(row[cp]) && Float.valueOf(74).equals(row[cp + 1])
+                && Integer.valueOf(57300).equals(row[cp + 2]) && Float.valueOf(0.981f).equals(row[cp + 6]) && row[cp + 8] == null);
+        check("... aged from when it was told, not heard", EvDriveLog.buildRow(at + 30000 - age - 2000)[cp] != null
+                && EvDriveLog.buildRow(at + 30000 - age + 1)[cp] == null);
+        for (String bad : new String[] {"ok -", "err unknown request", "ok 0 1 2", "ok 0 x 1 1 1 1 1 1 1 1", null}) {
+            said[0] = bad;
+            SharedState.hearCarPlay(hears);
+            check("\"" + bad + "\": the last one stays until it runs out", EvDriveLog.buildRow(at)[cp] != null);
+        }
 
         // ---- the journal: local decides, the relay keeps a copy
         MemJournal local = new MemJournal();

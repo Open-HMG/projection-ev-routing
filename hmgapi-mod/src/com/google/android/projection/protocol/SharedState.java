@@ -14,6 +14,9 @@ import java.util.Map;
  * GPM's private files; RelayService.State). GPM's files stay the learners' own copy
  * (EvModelSender's capacity, RoadLearn, ChargeLearn): this only copies them over.
  *
+ * And the other way: what the CarPlay half last told the relay (the status Apple Maps got)
+ * goes to the EV log, every HEAR_MS.
+ *
  * Every PERIOD_MS, on its own thread: the values now (current()), compared with what
  * the relay last accepted; a changed one is sent as "put <key> <value>", a gone one
  * (learning turned off) as "forget <key>". The relay not answering (not up yet) just
@@ -24,13 +27,16 @@ import java.util.Map;
  *   road_scale    RoadLearn's file ("<sum> <n>")
  *   charge_curve  ChargeLearn's file, lines joined by ";"
  *   dc_curve      dcCurve(): the 4.1 curve Maps gets, at the capacity Maps gets
+ *   consumption   consumption(): what Apple Maps' consumption figures are adjusted by,
+ *                 "1 <level|-> <n> <coldAdd> <tempC|->" ("1": this format)
  * Never throws out of its thread; never blocks GPM's (Relay calls take up to 5 s).
  */
 final class SharedState {
     private static final String TAG = "EvModelSender";
     static final long PERIOD_MS = 60000;
     static final long FIRST_MS = 15000;
-    static final String[] KEYS = {"capacity_wh", "road_scale", "charge_curve", "dc_curve"};
+    static final long HEAR_MS = 10000;
+    static final String[] KEYS = {"capacity_wh", "road_scale", "charge_curve", "dc_curve", "consumption"};
     static final int MAX_CHARS = 600;   // RelayService.State.MAX
 
     private static final Object LOCK = new Object();
@@ -63,14 +69,21 @@ final class SharedState {
     }
 
     private static void loop() {
-        long wait = FIRST_MS;
+        long next = EvCar.now() + FIRST_MS;
         while (true) {
             try {
-                Thread.sleep(wait);
+                Thread.sleep(Math.max(1, Math.min(HEAR_MS, next - EvCar.now())));
             } catch (InterruptedException e) {
                 return;
             }
-            wait = PERIOD_MS;
+            // only for the log, and only where the CarPlay half runs
+            if (HmgApiEntry.sCarPlay != null && EvDriveLog.output() != EvDriveLog.OUT_NONE) {
+                hearCarPlay(Relay.sTransport);
+            }
+            if (EvCar.now() < next) {
+                continue;
+            }
+            next = EvCar.now() + PERIOD_MS;
             LearnedBackup.sync();   // never throws; first, so a restored value is shared at once
             try {
                 sync(current(), Relay.sTransport);
@@ -91,7 +104,89 @@ final class SharedState {
         v.put("charge_curve", fileValue(ChargeLearn.FILE));
         v.put("dc_curve", dcCurve(cap != null ? Integer.parseInt(cap.split(" ")[0]) : EvModelSender.capacityWh(),
                 ChargeLearn.curveW()));
+        v.put("consumption", consumption());
         return v;
+    }
+
+    // ---- Apple Maps' consumption (ModelContracts.consumptionFactor) --------------------
+
+    /** the speeds the level is taken at: Apple's last five values, as far as is known (carplay/docs/CONTRACTS.md) */
+    static final int[] LEVEL_KPH = {100, 110, 120, 130, 140};
+    /** as EvModelSender's: the temperature moves only once the reading is this far from it */
+    static final int COLD_HYST_C = 3;
+    private static int sColdC = Integer.MIN_VALUE;   // the temperature in use, MIN_VALUE: none read yet
+
+    /** consumption(...) from the car now. A temperature that can't be read keeps the last one. */
+    private static String consumption() {
+        return consumption(EvModelSender.baseRoadA(), EvModelSender.baseRoadC(), RoadLearn.learned(), RoadLearn.scale(),
+                coldC(EvCar.outsideTempC()));
+    }
+
+    static synchronized int coldC(float outC) {
+        if (!Float.isNaN(outC)) {
+            int t = Math.round(outC);
+            if (sColdC == Integer.MIN_VALUE || Math.abs(t - sColdC) >= COLD_HYST_C) {
+                sColdC = t;
+            }
+        }
+        return sColdC;
+    }
+
+    /**
+     * "1 <level|-> <n> <coldAdd> <tempC|->". level: what this car uses on the highway, Wh/km
+     * (levelWhPerKm at the mean of the n stretches learned), "-" with none. coldAdd: what the
+     * cold adds, Wh/km, as Google Maps gets it (the road load's cold penalty times the learned
+     * scale). Kept apart, since only the cold may change on the way.
+     * learned: RoadLearn.learned(); coldC: MIN_VALUE when no temperature was read yet.
+     */
+    static String consumption(float a, float c, double[] learned, float scale, int coldC) {
+        boolean temp = coldC != Integer.MIN_VALUE;
+        double cold = temp ? RoadLearn.coldDeltaA(coldC) * (1 + EvModelTemplate.DL_FRACTION) / 3.6 * scale : 0;
+        return "1 " + (learned == null ? "-" : String.valueOf(round1(levelWhPerKm(learned[0] / learned[1], a, c))))
+                + " " + (learned == null ? 0 : (int) learned[1]) + " " + round1(cold) + " " + (temp ? String.valueOf(coldC) : "-");
+    }
+
+    /**
+     * Wh/km from the battery, the mean over LEVEL_KPH: the model Google Maps gets with its road
+     * load (A, C) times r, drivetrain loss included. No climate and no cold: Apple Maps gets
+     * the climate as its auxiliary power, and the cold apart.
+     */
+    static double levelWhPerKm(double r, double a, double c) {
+        double sum = 0;
+        for (int kph : LEVEL_KPH) {
+            double v = kph / 3.6;
+            sum += (r * (a + c * v * v) * (1 + EvModelTemplate.DL_FRACTION)
+                    + EvModelTemplate.DL_SPIN_W / v + EvModelTemplate.DL_SPIN_W_PER_MPS) / 3.6;
+        }
+        return sum / LEVEL_KPH.length;
+    }
+
+    private static double round1(double x) {
+        return Math.round(x * 10) / 10.0;
+    }
+
+    // ---- what the CarPlay half tells -----------------------------------------------------
+
+    /** "hear carplay" to the EV log (EvDriveLog.setCarPlay). Nothing told, or no relay: the last one there runs out by itself. */
+    static void hearCarPlay(Relay.Transport relay) {
+        try {
+            long now = EvCar.now();
+            String a = relay.exchange("hear carplay");
+            if (a == null || !a.startsWith("ok ") || "ok -".equals(a.trim())) {
+                return;
+            }
+            String[] w = a.trim().split(" ");
+            if (w.length != 2 + EvDriveLog.CARPLAY_VALUES) {
+                return;
+            }
+            float[] v = new float[EvDriveLog.CARPLAY_VALUES];
+            for (int i = 0; i < v.length; i++) {
+                v[i] = Float.parseFloat(w[i + 2]);
+            }
+            EvDriveLog.setCarPlay(v, now - Long.parseLong(w[1]) * 1000);
+        } catch (Exception e) {
+            // no relay now, or not its answer: asked again in HEAR_MS
+        }
     }
 
     /**
@@ -198,6 +293,9 @@ final class SharedState {
     static void resetForTest() {
         synchronized (sSent) {
             sSent.clear();
+        }
+        synchronized (SharedState.class) {
+            sColdC = Integer.MIN_VALUE;
         }
     }
 }
