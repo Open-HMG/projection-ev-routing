@@ -8,14 +8,14 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 
 /**
- * GPM's side of the link to this mod's "relay" service (service/RelayService):
- * HMG-API's vehicle commands are answered only for a mod's own service or app,
- * never for code inside another app's process, so Precond's conditioning
- * requests go there and the service sends them as this mod.
+ * GPM's side of the link to this mod's "relay" service (service/RelayService): Precond
+ * tells it the route Google Maps guides on (HMG-API's vehicle commands are answered only
+ * for a mod's own service or app, never for code inside another app's process), and
+ * SharedState what the mod has learned.
  *
  * One line per call on the abstract socket SOCKET, one line back: "ok ..." or
- * "err ...". The service only answers GPM (it checks the caller's uid).
- * Called from Precond's handler thread; blocks up to TIMEOUT_MS.
+ * "err ...". The service checks the caller's uid. Blocks up to TIMEOUT_MS, so never
+ * called from one of GPM's own threads.
  */
 final class Relay {
     private Relay() {}
@@ -51,25 +51,4 @@ final class Relay {
 
     /** the service's socket; the host test puts a fake here */
     static volatile Transport sTransport = LOCAL_SOCKET;
-
-    /** The relay service is up (a "ping" answered). */
-    static boolean ping() {
-        try {
-            return call("ping").startsWith("ok");
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** Sends one request; returns the "ok ..." answer, throws on "err ..." or no answer. */
-    static String call(String request) throws Exception {
-        String answer = sTransport.exchange(request);
-        if (answer == null) {
-            throw new IllegalStateException("relay: no answer to " + request);
-        }
-        if (!answer.startsWith("ok")) {
-            throw new IllegalStateException("relay: " + request + ": " + answer);
-        }
-        return answer;
-    }
 }

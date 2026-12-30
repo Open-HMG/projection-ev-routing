@@ -1,7 +1,9 @@
 package com.google.android.projection.protocol;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Decision logic for automatic battery preconditioning (docs/PRECONDITIONING.md).
@@ -59,6 +61,32 @@ public final class PrecondCore {
      */
     public interface Switch {
         boolean on();
+    }
+
+    /**
+     * From Vehicle.write on a Start: the request was refused and nothing was sent. The core
+     * lets go without a Cancel, doesn't count the start, and tries again after retryMs.
+     * (HMG-API build only, as Lost: the NEMESIS build's vehicle throws neither.)
+     */
+    static final class Refused extends Exception {
+        final String code;    // for waitCode()
+        final long retryMs;
+
+        Refused(String code, String why, long retryMs) {
+            super(why);
+            this.code = code;
+            this.retryMs = retryMs;
+        }
+    }
+
+    /**
+     * From Vehicle.write on new route values: the request isn't ours any more (stopped by
+     * hand, timed out, taken over). The core lets go, is done with this stop, sends nothing.
+     */
+    static final class Lost extends Exception {
+        Lost(String why) {
+            super(why);
+        }
     }
 
     /** A message for the driver on the head unit's screen (the car's own toast). */
@@ -216,6 +244,24 @@ public final class PrecondCore {
     private Config config = DEFAULT_CONFIG;
     private Switch starts;
 
+    // routes by name (onRoute; the HMG-API build's relay service, which follows two phones)
+    /** what a route has used up; kept for the last few, since a route can pause and come back */
+    private static final class Used {
+        int starts;
+        boolean latched;
+        int latchedId;
+        boolean noticed;
+    }
+
+    private static final int ROUTES_KEPT = 8;
+    private String route = "";
+    private final Map<String, Used> used = new LinkedHashMap<String, Used>();
+    /** why no new start may go out now (a wait code), "" nothing: setHold */
+    private String hold = "";
+    /** the last start's refusal; no start before retryAt */
+    private Refused refused;
+    private long retryAt;
+
     public PrecondCore(Vehicle vehicle, Journal journal, Logger logger) {
         this.vehicle = vehicle;
         this.journal = journal;
@@ -304,7 +350,8 @@ public final class PrecondCore {
      * Why preconditioning is waiting, as a short code for the EV log; "" when it isn't
      * (states other than WAITING, HANDS_OFF and ERROR) or no start was tried yet:
      * no_distance, at_charger, too_far, start_limit, journal, status_unreadable,
-     * hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified.
+     * hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified;
+     * in the HMG-API build also setHold's codes and Refused's (docs/PRECONDITIONING.md).
      */
     public String waitCode() {
         return pubWait;
@@ -315,7 +362,92 @@ public final class PrecondCore {
         return navActive || owned || cancelling;
     }
 
+    /** A request is ours, or its Cancel isn't confirmed yet. */
+    boolean holding() {
+        return owned || cancelling;
+    }
+
+    /** starts sent on that route (onRoute's name), as far as it's still kept */
+    int startsUsed(String id) {
+        Used u = used.get(id);
+        return id.equals(route) ? startsThisRoute : u == null ? 0 : u.starts;
+    }
+
+    /** the stop that route is done with, as restore() takes it; null none */
+    Integer finishedStop(String id) {
+        Used u = used.get(id);
+        if (id.equals(route)) {
+            return latched ? Integer.valueOf(latchedId) : null;
+        }
+        return u != null && u.latched ? Integer.valueOf(u.latchedId) : null;
+    }
+
     // ---- inputs (handler thread) ----------------------------------------------
+
+    /**
+     * Names the route the next inputs belong to. A new one has all its starts, no finished
+     * stop and no notice shown; one that was paused (pauseRoute) keeps what it had used.
+     */
+    void onRoute(String id, long now) {
+        if (id.equals(route)) {
+            return;
+        }
+        Used u = new Used();
+        u.starts = startsThisRoute;
+        u.latched = latched;
+        u.latchedId = latchedId;
+        u.noticed = settingNoticeShown;
+        used.remove(route);
+        if (route.length() > 0) {
+            used.put(route, u);
+        }
+        if (used.size() > ROUTES_KEPT) {
+            used.remove(used.keySet().iterator().next());
+        }
+        u = used.get(id);
+        if (u == null) {
+            u = new Used();
+        }
+        route = id;
+        startsThisRoute = u.starts;
+        latched = u.latched;
+        latchedId = u.latchedId;
+        settingNoticeShown = u.noticed;
+        refused = null;
+    }
+
+    /** What a route had used up before the process started, for onRoute: finishedStop null none. */
+    void restore(String id, int starts, Integer finishedStop) {
+        Used u = new Used();
+        u.starts = starts;
+        u.latched = finishedStop != null;
+        u.latchedId = u.latched ? finishedStop.intValue() : 0;
+        used.put(id, u);
+    }
+
+    /**
+     * The route is over, or its phone went quiet: cancels like the route's end, but what it
+     * has used up stays with its name (onRoute), should it come back.
+     */
+    void pauseRoute(String why, long now) {
+        int n = startsThisRoute, id = latchedId;
+        boolean l = latched, shown = settingNoticeShown;
+        if (navActive) {
+            logger.log("nav inactive: " + why);
+        }
+        navActive = false;
+        endRoute(why, now);
+        startsThisRoute = n;
+        latched = l;
+        latchedId = id;
+        settingNoticeShown = shown;
+        publish();
+    }
+
+    /** No new start while code isn't "" (it is the wait code then); a request that runs goes on. */
+    void setHold(String code) {
+        hold = code;
+    }
 
     /**
      * Process start: a journal left by an earlier process means a request
@@ -380,6 +512,21 @@ public final class PrecondCore {
                 cancelAndLatch("arrived", now);
             }
         }
+        publish();
+    }
+
+    /** The route names no stop now, unlike onDestinations' empty list, which is no news. */
+    void noStops(long now) {
+        dests = Collections.<NavProto.Destination>emptyList();
+        rem = Collections.<NavProto.Remaining>emptyList();
+        lastDestSummary = "";
+        pickTarget(now);
+        publish();
+    }
+
+    /** The distances aren't known now, unlike onRemaining's empty list: no start until they are. */
+    void noDistances() {
+        rem = Collections.<NavProto.Remaining>emptyList();
         publish();
     }
 
@@ -467,10 +614,18 @@ public final class PrecondCore {
             cancelAndLatch("car ended conditioning", now);
             return;
         }
-        if (now >= nextMaintain && r != null) {
+        // on a named route (onRoute) unknown values aren't sent, since they would read as 0 km or
+        // 0 min: HMG-API goes on with the last ones. The NEMESIS build sends as it always has.
+        boolean known = r != null && r.meters >= 0 && r.seconds >= 0;
+        if (now >= nextMaintain && r != null && (known || route.length() == 0)) {
             try {
                 metadata(km(r.meters), minutes(r.seconds));
                 nextMaintain = now + REFRESH_MS;
+            } catch (Lost e) {
+                logger.log("no longer ours: " + e.getMessage());
+                latched = true;
+                latchedId = targetId;
+                letGo();
             } catch (Exception e) {
                 logger.log("maintain failed: " + e);
             }
@@ -497,6 +652,14 @@ public final class PrecondCore {
         }
         if (journalBroken) {
             waiting("journal", "journal unavailable");
+            return;
+        }
+        if (hold.length() > 0) {
+            waiting(hold, hold);
+            return;
+        }
+        if (refused != null && now < retryAt) {
+            waiting(refused.code, refused.getMessage());
             return;
         }
         int enabled, ready, indicator;
@@ -567,9 +730,25 @@ public final class PrecondCore {
             nextMaintain = now + REFRESH_MS;
             waitReason = "";
             waitCode = "";
+        } catch (Refused e) {
+            startsThisRoute--;
+            refused = e;
+            retryAt = now + e.retryMs;
+            waiting(e.code, e.getMessage());
+            letGo();
         } catch (Exception e) {
             logger.log("start failed: " + e);
             cancelAndLatch("start failed", now);
+        }
+    }
+
+    /** Nothing of ours runs in the car: no Cancel, only the journal. */
+    private void letGo() {
+        owned = false;
+        try {
+            journal.set(false);
+        } catch (Exception e) {
+            logger.log("journal clear failed: " + e);
         }
     }
 

@@ -72,9 +72,9 @@ public final class ContractTest {
     }
 
     static String relay(Object state, String request) throws Exception {
-        java.lang.reflect.Method m = Class.forName("dev.egmp.aaev.RelayService").getDeclaredMethod("stateAnswer", state.getClass(), String.class, String[].class);
+        java.lang.reflect.Method m = Class.forName("dev.egmp.aaev.RelayService").getDeclaredMethod("stateAnswer", state.getClass(), String.class, String[].class, long.class);
         m.setAccessible(true);
-        return (String) m.invoke(null, state, request, request.split("\\s+"));
+        return (String) m.invoke(null, state, request, request.split("\\s+"), android.os.SystemClock.elapsedRealtime());
     }
 
     public static void main(String[] args) throws Exception {

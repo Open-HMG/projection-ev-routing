@@ -20,14 +20,15 @@
 # (gpm-ev/src: NavProto, PrecondCore, EvRowAgg, EvLogger, EvModelTemplate, RoadLearn, ChargeLearn, ChargeCurve, CanDb,
 # EvDriveLog, EvUsbFeed) come from there unchanged, except EvDriveLog's package line in
 # the log header; EvCar, EvModelSender and Precond are this mod's own
-# (hmgapi-mod/src), with HmgApiEntry, HmgCar, NativeCheck and Relay. Both builds
-# carry these.
+# (hmgapi-mod/src), with HmgApiEntry, HmgCar, NativeCheck and Relay, and what it shares
+# with the relay service (hmgapi-mod/shared). Both builds carry these.
 # The CarPlay half (carplay/src/java, org.egmp.carplay.ev) is in the full build's hooks.jar
 # too, where HmgApiEntry hands it com.tcc.iap2server; the standalone build never runs it, so
 # its hooks.jar leaves those classes (and their GPL-3.0-or-later) out. Its JNI bridge (files/libcarplayev.so),
 # vehicle profiles (profiles/) and patches.json, which puts them on the unit by model
 # (mod.json parts), go in the full build only, as carplay/tools/build-release.py builds them.
-# relay.jar: the relay service (both builds), with hmgapi-client.jar's classes inside.
+# relay.jar: the relay service (both builds), which decides on the preconditioning, with
+# hmgapi-client.jar's classes, hmgapi-mod/shared and gpm-ev's PrecondCore and NavProto inside.
 set -e
 cd "$(dirname "$0")/.."
 REPO=$PWD
@@ -62,7 +63,7 @@ done
 sed -i.orig 's/static final String PKG = "aa.ev.model [^"]*";/static final String PKG = "egmp-aa-ev '"$VER"' (HMG-API)";/' "$B/src/$PKG/EvDriveLog.java"
 grep -q "egmp-aa-ev $VER (HMG-API)" "$B/src/$PKG/EvDriveLog.java" || { echo "EvDriveLog PKG line not found" >&2; exit 1; }
 rm -f "$B/src/$PKG/EvDriveLog.java.orig"
-cp hmgapi-mod/src/$PKG/*.java "$B/src/$PKG/"
+cp hmgapi-mod/src/$PKG/*.java hmgapi-mod/shared/src/$PKG/*.java "$B/src/$PKG/"
 # the CarPlay half: compiled against the Wireless mod's API and the iAP2 service's classes
 # (carplay/stubs), neither of which goes in the jar
 CP_PKG=org/egmp/carplay/ev
@@ -89,7 +90,7 @@ echo "== relay.jar"
 mkdir -p "$B/relay-classes"
 (cd "$B/relay-classes" && jar xf "$CLIENT" hmgapi)
 javac --release 8 -Xlint:-options -nowarn -cp "$ANDROID_JAR:$CLIENT" -d "$B/relay-classes" \
-    $(find hmgapi-mod/service/src -name '*.java')
+    $(find hmgapi-mod/service/src hmgapi-mod/shared/src -name '*.java') "gpm-ev/src/$PKG/PrecondCore.java" "gpm-ev/src/$PKG/NavProto.java"
 "$D8" --release --min-api 19 --lib "$ANDROID_JAR" --output "$MOD/relay.jar" $(find "$B/relay-classes" -name '*.class')
 
 echo "== libcarplayev.so"

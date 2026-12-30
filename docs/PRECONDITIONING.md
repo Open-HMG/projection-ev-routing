@@ -1,12 +1,101 @@
-# Automatic battery preconditioning from Google Maps (Android Auto)
+# Automatic battery preconditioning on the way to a fast charger
 
-> **HMG-API mod:** the same decision logic (`PrecondCore`), with the hooks and the car side changed. Maps' route payloads come from `gpm.navigation_status.next_turn` event 33 (HMG-API's Wireless CarPlay + Android Auto mod's library patch, as Leafia's did), guidance from `gpm.navigation_status.status`, and the session end from `gpm.receiver.destroy` / `gpm.receiver_service.disconnected`. The car is read by name through HMG-API's hook map, and the commands go through HMG-API's reviewed `conditioning` command (`auto-start <km> <min>`, `route <km> <min>`, `stop`), sent by the mod's relay service. When a start is held back only because the car's own **Battery conditioning** EV setting is off, the HMG-API mod shows the car's on-screen notice once per route (`PrecondCore.SETTING_OFF_NOTICE`, the head unit's own toast broadcast); turn preconditioning off with the mod's `preconditioning` setting instead to avoid it. HMG-API 1.0.0 also checks the car before a start (READY, the setting, a warm pack) and stops a request the car doesn't take within 2 minutes; see [HMG-API-COMPARISON](HMG-API-COMPARISON.md) 3.1. The thresholds below (50 kW, 60 min, 200 m, 3 starts per route) are the defaults of the mod's settings (`PrecondCore.Config`), applied at once. See `hmgapi-mod/`. With the mod's "preconditioning" setting off, or on an EV it isn't for, the route is still read while "Learn this car" is on, because `ChargeLearn` needs the charger's power: `PrecondCore`'s switch then blocks every start and cancels a request of ours (state `OFF`), and `Precond.HmgVehicle` refuses to send a start on its own check of the same setting and car.
+> This page has two parts. [In the HMG-API mod](#in-the-hmg-api-mod) is how it works from 0.9.0-beta.3 on, for Google Maps and Apple Maps. The rest is the research and the first build (the NEMESIS package, Google Maps only); the decision rules there still hold, since both builds share `PrecondCore`.
+
+## In the HMG-API mod
+
+**Status: host-tested only.** The decision rules ran on the car in the NEMESIS build (2026-10-29, below). What this section adds, the relay service deciding, two phones, the iPhone's route, hasn't run on a car yet.
+
+```
+Google Maps -> GPM's process: Precond, AaFeed ----\   facts ... aa
+                                                    > relay service: PrecondLoop -> PrecondHub -> PrecondCore -> RelayVehicle -> HMG-API "conditioning"
+Apple Maps  -> iAP2 service: the CarPlay half ----/   facts ... cp
+```
+
+- **The phones' halves only report.** Maps' route payloads come from `gpm.navigation_status.next_turn` event 33 (the turn-by-turn library patch), guidance from `gpm.navigation_status.status`, the session end from `gpm.receiver.destroy` / `gpm.receiver_service.disconnected`. `AaFeed` makes one line of it all; changes go out at once, distances every 2 s at most, everything again every 5 s. When Maps names other stops, or in another order, the old distances are dropped and the new next stop's goes out as soon as Maps sends it (right after): otherwise a charger 300 km away would for a moment be 5 km away.
+- **The relay service decides**, with one `PrecondCore`, because it is the only process that may send HMG-API's vehicle commands and the only one that sees both phones. It reads the car (`hv.ready`, `hv.conditioning`, `hv.conditioning_active`) and the mod's settings itself: at start, on a new route, and every 10 s during one. The thresholds (`precond_min_kw`, `precond_window_min`, `precond_arrival_m`, `precond_max_starts`) apply to the current route too.
+- **HMG-API keeps its own guards**: READY, the Battery Conditioning setting, a warm pack, the owner's permission, one request for the unit, a stop by hand wins, and an end when the car's indicator doesn't come on in time. The mod never sends `warm` or a manual `start`, which would go past them.
+
+### The socket
+
+`@egmp-aa-ev.relay`, one line per connection. `RelayService` checks the caller's uid; a CarPlay app with a uid of its own may only speak for the iPhone.
+
+```
+facts 1 <aa|cp> <sid> <seq> <rt> <guide> <t> <stops> <rems>
+   sid    unsigned decimal, random for each phone session     seq  rises with every line
+   rt     the route's number, +1 when guidance begins         guide  0 ended, 1 active, 2 rerouting or unknown
+   t      elapsedRealtime of the phone's last real update while active
+   stops  "-" or up to 12 of <station 0|1>:<kW|->:<departWh|->:<chargeS|->:<key hex>
+   rems   "-" or up to 12 of <m|->:<s|->, in the same order
+bye <aa|cp> <sid>  -> ok
+precond            -> the status, read only
+status: ok 1 <aa|cp|-> <state> <wait|-> <guiding> <m> <s> <station> <kW> <departWh> <chargeS> <notice 0|1>
+```
+
+Every line is the whole picture, so a lost one costs nothing; `-` means that no stop is named or no distance known, not "as before". A request ends when the route names no stop. An answer is the status from before the line that asked, as the core has a thread of its own. `notice` is 1 once a route, in an answer to that phone's own `facts`: its half then shows the car's on-screen notice that the car's **Battery conditioning** setting is off (`PrecondCore.SETTING_OFF_NOTICE`). Session ids and stop keys are never logged.
+
+### Two phones, one request
+
+- The first phone that guides keeps the request until its route ends. If both guide and neither has it, the one whose guidance began last does.
+- A phone that may not start anything gives way to one that may, so an iPhone that is only watched never blocks Android Auto.
+- A request is never handed over. It is stopped, and the other phone's starts anew.
+- A phone that isn't heard for 30 s has lost its app or our half of it: its request is stopped. If the same route comes back, it goes on with the starts it had left.
+
+### Apple Maps
+
+Needs `precond_carplay` "on" besides `preconditioning`. With "watch" the relay logs each charger once (`[cp] charger ahead: 350 kW, 32 km, 27 min (watch only)`) and asks nothing of HMG-API.
+
+The iPhone sends changes only, so its data is also judged by its age: no start while it reroutes or on data older than 60 s, and a running request ends when there was no news for 10 minutes. Google Maps keeps its rules (it may start while rerouting). That Apple Maps names charging stops with their power, and that a head unit can ask for it, is known from [xwtk/projection.ev-routing](https://github.com/xwtk/projection.ev-routing) (GPL-3.0; facts only, no code of it is used here).
+
+### After a crash
+
+Before the first command of a request goes out, the relay writes the journal `state/precond.journal` in its data folder; without it there is no start. The line is `1 <route>[;<route>...]`: the route a request may be running for, then the last ones that had a start, each as `<1 aa|2 cp> <sid> <rt>:<starts>:<key of the stop it's done with>`; once the request is over the `1` becomes `0`. If the relay's core thread dies the whole service exits and HMG-API starts it again. It then cancels what the journal says may be running, and gives that route no other start (`restarted`; its starts read `-` from then on), because how the request went isn't known. The other routes go on with the starts they had left, so a restart between two chargers costs nothing. A plain `1` from 0.9.0-beta.2 is cancelled and bars nothing.
+
+Should the journal be lost or damaged, `conditioning.owned` beside it, which is written before each start too, or the damaged file itself still leads to the cancel; which route it was isn't known then, and none is barred. With a journal that can't be read at all there is no automatic start until the service restarts (`journal`). A cancel HMG-API doesn't answer is tried again every minute after the first 12 tries.
+
+A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. Status and stop are two calls, which leaves a gap of some milliseconds.
+
+While the relay is down, HMG-API goes on with the last distance and time (it is restarted after 1 s, and later the more often it fails).
+
+### Wait codes
+
+`Precond.waitCode()`, the EV log's `precond_wait`. The first eleven are `PrecondCore`'s, in [LOGGING.md](LOGGING.md). New here:
+
+| Code | Meaning |
+|---|---|
+| `refused_warm` | HMG-API: the pack is warm already |
+| `refused_hand` | HMG-API: stopped by hand; automatic starts wait for a manual one or a new drive |
+| `refused_timeout` | HMG-API: the car didn't take the last start in time; the same wait |
+| `refused_permission` | the owner hasn't allowed the mod's conditioning command (HMG-API app, Mods) |
+| `refused` | HMG-API refused for another reason |
+| `rerouting` | iPhone only: no start until it guides again |
+| `old_data` | iPhone only: its last news is over 60 s old |
+| `restarted` | a request may have been running for this route when the relay service restarted |
+| `settings_unreadable` | the mod's settings couldn't be read yet |
+| `relay_down` | the relay service hasn't answered Google's app for 30 s, or 75 s with no route (state `ERROR`) |
+
+A refused start was never sent, so it isn't counted, and it is tried again after 5 minutes. HMG-API has one refusal that isn't one: "the car's service failed" can come after half a start went out. That one is cancelled like any failed start.
+
+### Google's app without Android Auto
+
+`Precond.watch()` starts with the process while the route is read (preconditioning or "Learn this car" on), and asks the relay for its status every 30 s, or every 5 s during a CarPlay route. After a change it asks again in 1 s, and a route that ended is gone from its getters at once, whatever the relay's last answer says. So the EV log's `nav_*` columns and the learning of the DC charge curve work for iPhone-only owners too. With "preconditioning" off, or on an EV it isn't for, the route is still followed (state `OFF`) and nothing is asked of the car.
+
+### Tests
+
+`sh hmgapi-mod/test/run.sh`:
+
+- `PrecondTest` and `PrecondConfigTest` as they are, and once more through `AaFeed`, the line and `PrecondHub`.
+- `PrecondLoopTest`: the line, the queue, the thread, HMG-API's refusals.
+- `PrecondRouteTest`: from the navigation hooks to HMG-API's command.
+- `precond/precond-sim.sh`: `PrecondSim` runs the relay's side against the SDK's own `Commands` class (HMG-API's real conditioning rules) and a simulated car, with a crash at every write and command and 4000 random drives. It runs again with each of 21 rules taken out, and then has to fail.
+
+## Research and the first build
 
 Date: 2026-10-28 (research); implementation 2026-10-29, **verified on the car 2026-10-29** (v0.2.0, see [Implementation](#implementation) and [Test 3](#test-3-automatic-mode-after-building)). Car: 2022 Ioniq 5, Gen5W `NEEV.USA.0000.V015.012.260507`, NEMESIS + Leafia v1.0.5 + our EV-model patch (`HANDOFF.md`).
 
 Goal: when Google Maps on Android Auto is guiding to a DC fast charger (the destination, or a charging stop Maps added), the car preconditions the battery the way it does for its own navigation. No buttons.
 
-## Short answer
+### Short answer
 
 **Yes. Time and distance arrive on the head unit, and Maps marks charging stops (confirmed on the car 2026-10-29, [Test 1](#test-1-does-maps-mark-chargers-no-install)).**
 

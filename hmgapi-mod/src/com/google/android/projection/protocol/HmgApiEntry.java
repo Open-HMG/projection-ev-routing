@@ -37,10 +37,10 @@ import hmgapi.hook.Points;
  *
  * Settings (settings.json): energy_model, preconditioning, model_learning, ev_log, ev_log_usb_only, live_data, and the
  * preconditioning thresholds precond_min_kw, precond_window_min,
- * precond_arrival_m, precond_max_starts (PrecondCore.Config). The thresholds
- * apply at once (HMG-API hands every running app a saved change); turning the
- * model or preconditioning off stops them at once; the rest applies when GPM
- * restarts.
+ * precond_arrival_m, precond_max_starts. Preconditioning and its thresholds are the
+ * relay service's (PrecondLoop), which reads them every 10 s during a route; turning the
+ * model off stops it at once (HMG-API hands every running app a saved change); the rest
+ * applies when GPM restarts.
  */
 public final class HmgApiEntry extends ModEntry {
     static final String GPM = "com.google.android.projection.sink";
@@ -119,15 +119,9 @@ public final class HmgApiEntry extends ModEntry {
         return why == null;
     }
 
-    /** E-GMP model codes (ro.build.product's first field): the cars the model was made for */
-    static final java.util.List<String> EGMP = java.util.Arrays.asList("NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV");
-
+    /** the cars the model was made for, by ro.build.product (PrecondCars has the list) */
     static boolean egmp(String product) {
-        if (product == null || product.isEmpty()) {
-            return true;   // unknown: as before
-        }
-        int dot = product.indexOf('.');
-        return EGMP.contains(dot < 0 ? product : product.substring(0, dot));
+        return PrecondCars.egmp(product);
     }
 
     /**
@@ -242,7 +236,7 @@ public final class HmgApiEntry extends ModEntry {
      * Whether Maps' route data is read (Precond): for preconditioning, and for ChargeLearn,
      * which learns the car's DC charging only at a charger whose power Maps gave. So learning
      * goes on with preconditioning off, and on the EVs preconditioning isn't for (precondOn);
-     * nothing is started then (PrecondCore.Switch, and Precond.HmgVehicle refuses to send it).
+     * the relay service, which goes by the same setting and list, starts nothing then.
      */
     static boolean routeDataOn() {
         return precondOn() || on("model_learning");
@@ -430,7 +424,6 @@ public final class HmgApiEntry extends ModEntry {
                 }
             }
         });
-        Precond.configure(precondConfig(mod));
         if (!Points.complete("gpm")) {
             mod.error("GPM isn't fully mapped on this car: EV routing stays off", null);
             return;
@@ -761,19 +754,8 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
-    /** the preconditioning thresholds from the settings (defaults where unset; PrecondCore clamps) */
-    static PrecondCore.Config precondConfig(ModContext mod) {
-        PrecondCore.Config d = PrecondCore.DEFAULT_CONFIG;
-        return new PrecondCore.Config(
-                mod.settingInt("precond_min_kw", d.minDcKw),
-                mod.settingInt("precond_window_min", d.windowSeconds / 60) * 60,
-                mod.settingInt("precond_arrival_m", d.arrivalMeters),
-                mod.settingInt("precond_max_starts", d.maxStartsPerRoute));
-    }
-
     @Override
     public void onSettingsChanged(ModContext mod) {
-        Precond.configure(precondConfig(mod));
         tripSettings(mod);   // at once when sensor 26 is already offered; else from the next session
         if (!mod.settingBoolean("energy_model", true)) {
             EvModelSender.stop();

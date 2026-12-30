@@ -1,18 +1,11 @@
 package com.google.android.projection.protocol;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * Host test for the HMG-API mod's own pieces (hmgapi-mod/test/run.sh):
- *  - Precond.HmgVehicle: the real PrecondCore driving it through a route to a
- *    DC charger, with the reads faked and Relay's transport recorded, sends
- *    exactly start / route / stop to the relay service;
  *  - HmgApiEntry.withSensor: sensor 23 added once; HmgApiEntry.connectors: the plugs by
  *    region, or the owner's pick;
  *  - EvCar with HMG-API absent (no hook map on a desktop): every read is
  *    "unknown", nothing throws (the shared EvDriveLog row is SenderRowTest's).
- * Reuses PrecondTest's protobuf builders (gpm-ev/test).
  */
 public final class ModTest {
     static int passed, failed;
@@ -24,129 +17,6 @@ public final class ModTest {
             failed++;
             System.out.println("FAIL: " + name);
         }
-    }
-
-    /** the relay service, as Relay's transport sees it */
-    static final class FakeRelay implements Relay.Transport {
-        final List<String> requests = new ArrayList<String>();
-        String answer = "ok";
-
-        @Override
-        public String exchange(String request) {
-            requests.add(request);
-            return "ping".equals(request) ? "ok" : answer;
-        }
-
-        String drain() {
-            String s = String.join(" | ", requests);
-            requests.clear();
-            return s;
-        }
-    }
-
-    /** PrecondCore's vehicle: faked reads, HmgVehicle's writes */
-    static final class Car implements PrecondCore.Vehicle {
-        final Precond.HmgVehicle hmg = new Precond.HmgVehicle();
-        int enabled = 2, ready = 1, indicator = 0;
-
-        public boolean compatible() {
-            return true;
-        }
-
-        public int readEnabled() {
-            return enabled;
-        }
-
-        public int readReady() {
-            return ready;
-        }
-
-        public int readIndicator() {
-            return indicator;
-        }
-
-        public void write(int tx, int[] v) throws Exception {
-            hmg.write(tx, v);
-        }
-
-        public void pause(long ms) {
-        }
-    }
-
-    static void testWrites() throws Exception {
-        FakeRelay relay = new FakeRelay();
-        Relay.sTransport = relay;
-        Car car = new Car();
-        PrecondTest.FakeJournal journal = new PrecondTest.FakeJournal();
-        PrecondCore core = new PrecondCore(car, journal, new PrecondCore.Logger() {
-            public void log(String m) {
-                if (System.getenv("VERBOSE") != null) System.out.println("    EvPrecond: " + m);
-            }
-        });
-        long t = 1000000;
-        core.recover(t);
-        check("nothing sent before a route", relay.drain().isEmpty());
-
-        // Maps guides to a 150 kW charger 30 km / 20 min away
-        core.onNavStatus(1, t);
-        NavProto.Dump s = NavProto.parse(PrecondTest.sMsg(new Object[] {"x", PrecondTest.DC150}));
-        core.onDestinations(s.destinations, t);
-        NavProto.Dump p = NavProto.parse(PrecondTest.pMsg(new int[][] {{30000, 1200}}));
-        core.onRemaining(p.remaining, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        String sent = relay.drain();
-        check("start with the real distance and time: " + sent, sent.equals("start 30 20"));
-        check("owned after start", journal.owned);
-
-        // the car reports Active; each refresh keeps the values current
-        car.indicator = 1;
-        p = NavProto.parse(PrecondTest.pMsg(new int[][] {{25000, 1000}}));
-        core.onRemaining(p.remaining, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        sent = relay.drain();
-        check("refresh as route values: " + sent, sent.contains("route 25 17") && !sent.contains("start"));
-
-        // the route ends (guidance off): cancel
-        core.onNavStatus(2, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        sent = relay.drain();
-        check("cancel as one stop: " + sent, sent.equals("stop"));
-        check("no route values after the stop", !sent.contains("route"));
-
-        // another mod (or the owner) already conditioning: the start fails, so we never own it
-        Car car2 = new Car();
-        relay.answer = "err already conditioning (launchpad)";
-        boolean threw = false;
-        try {
-            car2.write(PrecondCore.TX_ROUTE_KM, new int[] {12});
-            car2.write(PrecondCore.TX_REMAIN_MIN, new int[] {9});
-            car2.write(PrecondCore.TX_STATION, new int[] {2, 3});
-        } catch (IllegalStateException e) {
-            threw = true;
-        }
-        check("a refused start throws (PrecondCore doesn't own it)", threw);
-        relay.answer = "ok";
-        relay.drain();
-
-        threw = false;
-        try {
-            new Precond.HmgVehicle().write(PrecondCore.TX_STATION, new int[] {2, 3});
-        } catch (IllegalStateException e) {
-            threw = true;
-        }
-        check("no start without route values", threw && relay.drain().isEmpty());
-
-        threw = false;
-        try {
-            new Precond.HmgVehicle().write(21, new int[] {1});
-        } catch (IllegalArgumentException e) {
-            threw = true;
-        }
-        check("anything outside the profile is refused", threw && relay.drain().isEmpty());
-        Relay.sTransport = Relay.LOCAL_SOCKET;
     }
 
     static void testSensor() {
@@ -290,7 +160,6 @@ public final class ModTest {
         check("unit unknown", EvCar.climateUnitIsCelsius(1) == -1);
         check("no VIN", EvCar.vinModel().isEmpty());
         check("flag falls back to its 260507 number", HmgCar.flag("ENERGYMAP_1000MS", 0x31) == 0x31);
-        check("relay down: ping false", !Relay.ping());
         check("no car: the energy model stays off", EvCar.notAnEvWeFit() != null);
         // where the EV log's rows go, by the settings
         check("EV log on: files on the head unit", HmgApiEntry.evLogOutput(true, false) == EvDriveLog.OUT_FILE);
@@ -460,7 +329,6 @@ public final class ModTest {
     }
 
     public static void main(String[] args) throws Exception {
-        testWrites();
         testSensor();
         testLiveData();
         testNoHmgApi();

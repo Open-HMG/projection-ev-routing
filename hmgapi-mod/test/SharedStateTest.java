@@ -10,9 +10,7 @@ import java.util.Map;
  *  - SharedState: the DC curve as Maps gets it (block 4.1), and the requests that bring
  *    the relay's copy up to date: only changes, a forget once, a relay that isn't up;
  *  - consumption: what Apple Maps' figures are adjusted by, learned and cold (the cold with
- *    nothing else running too), and what the CarPlay half tells, handed to the EV log;
- *  - Precond.SharedJournal: the local journal still decides, the relay's copy is best
- *    effort, and a copy left by an earlier process makes the next one cancel.
+ *    nothing else running too), and what the CarPlay half tells, handed to the EV log.
  */
 public final class SharedStateTest {
     static int passed, failed;
@@ -30,7 +28,6 @@ public final class SharedStateTest {
     static final class Relay1 implements Relay.Transport {
         final List<String> got = new ArrayList<String>();
         boolean down;
-        String journal = "0";
 
         @Override
         public String exchange(String request) throws Exception {
@@ -38,31 +35,7 @@ public final class SharedStateTest {
                 throw new java.io.IOException("connection refused");
             }
             got.add(request);
-            if ("journal".equals(request)) {
-                return "ok " + journal;
-            }
-            if (request.startsWith("journal ")) {
-                journal = request.substring(8);
-            }
             return "ok";
-        }
-    }
-
-    static final class MemJournal implements PrecondCore.Journal {
-        boolean owned, broken;
-
-        public boolean pending() throws Exception {
-            if (broken) {
-                throw new IllegalStateException("no files dir");
-            }
-            return owned;
-        }
-
-        public void set(boolean o) throws Exception {
-            if (broken) {
-                throw new IllegalStateException("no files dir");
-            }
-            owned = o;
         }
     }
 
@@ -236,32 +209,6 @@ public final class SharedStateTest {
             SharedState.hearCarPlay(hears);
             check("\"" + bad + "\": the last one stays until it runs out", EvDriveLog.buildRow(at)[cp] != null);
         }
-
-        // ---- the journal: local decides, the relay keeps a copy
-        MemJournal local = new MemJournal();
-        Relay1 r2 = new Relay1();
-        Precond.SharedJournal j = new Precond.SharedJournal(local, r2);
-        check("nothing pending", !j.pending());
-        j.set(true);
-        check("owned: recorded here and copied to the relay", local.owned && "1".equals(r2.journal));
-        j.set(false);
-        check("released: both cleared", !local.owned && "0".equals(r2.journal));
-        r2.journal = "1";
-        check("a copy left by an earlier process: pending (the next process cancels, never starts)", j.pending());
-        r2.down = true;
-        j.set(true);
-        check("relay down: the local journal still records, nothing thrown", local.owned);
-        check("relay down: pending is the local journal", j.pending());
-        j.set(false);
-        check("relay down: released locally", !local.owned && !j.pending());
-        local.broken = true;
-        boolean threw = false;
-        try {
-            j.pending();
-        } catch (Exception e) {
-            threw = true;
-        }
-        check("no files dir: still throws (no automatic start), as before", threw);
 
         // the capacity is learned from the logger's rows outside an Android Auto session too
         check("nominal before anything is learned", EvModelSender.capacityWh() == EvModelTemplate.CAPACITY_WH);
