@@ -310,7 +310,7 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs a
-     * CarPlay identification API, from CarPlay Identity or the Wireless mod 2.2+, which only a
+     * CarPlay identification API, from CarPlay Identity or the Wireless mod (2.2, 3.0 betas), which only a
      * mod that optionally requires them can use), with the "carplay_ev" setting on.
      */
     static boolean carPlayHalf(String id, boolean setting) {
@@ -324,8 +324,9 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Whether a mod with the CarPlay identification API the CarPlay half needs is here: CarPlay
-     * Identity, or the Wireless mod (2.2 has it built in), on and in the optional requirement's
-     * range. Neither needs a Wi-Fi chip for this. Without one (an Android phone only) the
+     * Identity, or the Wireless mod (2.2 and the 3.0 betas have it built in), on and in the
+     * optional requirement's range. (The Wireless mod's own "Shared CarPlay identity" setting
+     * can't be seen from here; off, the iPhone isn't told and only Wireless's log could say.) Without one (an Android phone only) the
      * CarPlay half stays off and the Android Auto half runs alone. No state, or no version in
      * it: taken as here (the CarPlay half's own checks still apply).
      */
@@ -363,7 +364,7 @@ public final class HmgApiEntry extends ModEntry {
         }
         if (!identityHere(STATE)) {
             mod.log("CarPlay EV routing is off: it needs the CarPlay Identity mod (" + IDENTITY + ") for its shared CarPlay"
-                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2, which has it built in). Android Auto EV routing"
+                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2 or a 3.0 beta, which have it built in). Android Auto EV routing"
                     + " runs without it");
             return;
         }

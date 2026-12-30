@@ -22,7 +22,7 @@
       "id": "wireless-carplay-aa",
       "version": ">=2.1.0 <4.0.0-0",
       "optional": true,
-      "adds": "CarPlay EV routing on Wireless 2.2, which has the CarPlay identity built in; and its turn-by-turn patch goes on before this mod's"
+      "adds": "CarPlay EV routing on Wireless 2.2 and the 3.0 betas, which have the CarPlay identity built in (keep their Shared CarPlay identity setting on); and 2.x's turn-by-turn patch goes on before this mod's"
     }
   ],
   "conflicts": ["egmp-aa-ev-standalone", "egmp-carplay-ev-routing", "wireless-carplay-aa <2.1.0"],

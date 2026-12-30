@@ -38,7 +38,7 @@ public final class EvRouting extends ModEntry {
         return 0;
     }
     /** the mods that publish the CarPlay identification API, in the order asked: CarPlay Identity,
-     *  then Wireless 2.2 (which has it built in; the two conflict, so at most one is loaded) */
+     *  then Wireless 2.2 or a 3.0 beta (which have it built in; the two conflict, so at most one is loaded) */
     static final String[] IDENTITY_PROVIDERS={"carplay-identity","wireless-carplay-aa"};
     private static CarPlayIdentification identityApi(ModContext mod) {
         for(String provider:IDENTITY_PROVIDERS){

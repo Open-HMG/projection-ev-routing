@@ -5,7 +5,8 @@
                          the Wireless CarPlay + Android Auto mod (2.x or 3.x) are optional
                          requirements. With either one's CarPlay identification API the CarPlay
                          half (carplay/) runs; without (no iPhone), the Android Auto half runs
-                         alone. Neither needs a Wi-Fi chip for this mod. The 2.0 floor is because
+                         alone. CarPlay Identity (not released yet) needs no Wi-Fi chip; the
+                         Wireless mod itself does. The 2.0 floor is because
                          HMG-API before 2.0 reads an optional requirement as a plain one, and the
                          two providers conflict. Maps' route data (battery preconditioning):
                          Wireless 2.x's turn-by-turn library patch, Phone Turn-by-Turn's, or else
