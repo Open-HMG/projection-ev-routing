@@ -211,6 +211,15 @@ public final class ModTest {
         public void shutdown() {}
     }
 
+    /** shutdown() after HMG-API 2.0's own hook: a hooked method reads as native */
+    public static class HookedSource {
+        public native void shutdown();
+    }
+
+    public static class StaticShutdown {
+        public static void shutdown() {}
+    }
+
     public static class NoShutdown {
         void shutdown() {}   // not public: not the one
     }
@@ -237,6 +246,9 @@ public final class ModTest {
     /** The shutdown guard: stop() waits for a send under way, and finds SensorSource.shutdown(). */
     static void testLifecycle() throws Exception {
         check("SensorSource.shutdown() found by name and shape", HmgApiEntry.sensorShutdown(FakeSource.class) != null);
+        check("... also when HMG-API has hooked it already (it reads as native)",
+                HmgApiEntry.sensorShutdown(HookedSource.class) != null);
+        check("... not a static one", HmgApiEntry.sensorShutdown(StaticShutdown.class) == null);
         check("... not a package-private one", HmgApiEntry.sensorShutdown(NoShutdown.class) == null);
         check("... nor a class without one", HmgApiEntry.sensorShutdown(Object.class) == null);
 

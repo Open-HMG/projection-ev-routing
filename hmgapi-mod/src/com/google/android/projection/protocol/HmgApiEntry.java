@@ -562,11 +562,14 @@ public final class HmgApiEntry extends ModEntry {
      * Stopping takes the senders' locks, so a send under way finishes first.
      *
      * The class is a JNI class that keeps its method names, so shutdown() is found by name
-     * and shape in the class HMG-API maps (gpm.sensor_source). HMG-API 2.0 maps the method too
-     * (androidauto.SensorSource.shutdown), but not on every car (8 of 2.0's 54 maps list it as
-     * missing), and a point a mod declares that a car's map lacks turns all of the mod's hooks
-     * off there; an undeclared one can't be hooked (ModContext.hook refuses it). So the method
-     * is found by name on every car, until every map has the point and mod.json can declare it.
+     * and shape in the class HMG-API maps (gpm.sensor_source), in both builds: the standalone
+     * one also runs on HMG-API 1.x, which has no point for it. (2.0 maps the method,
+     * androidauto.SensorSource.shutdown, on all but one of its cars' maps, the Korean EV6's.)
+     *
+     * HMG-API 2.0 hooks shutdown() itself before it loads the mods (ProjectionHooks: no raw
+     * send after it), and a hooked method reads as native. A second hook on it is an ordinary
+     * one: Bridge.hookMethod keeps one list per method and adds ours after its own, and both
+     * run before the original. So being native is no reason to leave it out.
      */
     static void hookSensorShutdown(final ModContext mod, ClassLoader cl) {
         MethodHook stop = new MethodHook() {
@@ -592,14 +595,13 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
-    /** public void shutdown() declared on the sensor source class, or null */
+    /** public void shutdown() declared on the sensor source class (HMG-API may have hooked it already), or null */
     static Method sensorShutdown(Class<?> source) {
         try {
             Method m = source.getDeclaredMethod("shutdown");
             int f = m.getModifiers();
             boolean ok = m.getReturnType() == void.class && java.lang.reflect.Modifier.isPublic(f)
-                    && !java.lang.reflect.Modifier.isStatic(f) && !java.lang.reflect.Modifier.isAbstract(f)
-                    && !java.lang.reflect.Modifier.isNative(f);
+                    && !java.lang.reflect.Modifier.isStatic(f) && !java.lang.reflect.Modifier.isAbstract(f);
             return ok ? m : null;
         } catch (NoSuchMethodException e) {
             return null;
