@@ -204,7 +204,7 @@ check_mod() {
         hasnt "$P: CarPlay EV routing off: no bridge" "libcarplayev" "$out"
         hasnt "$P: ... and no profile" "carplay.ev-routing" "$out"
         has "$P: ... the Android Auto half as before" "service  $ID/relay" "$out"
-        has "takes over from the CarPlay mod (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0']" \
+        has "takes over from the CarPlay mod and the standalone build (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0', 'egmp-aa-ev-standalone <1.0.0']" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("replaces"))' "$MOD/mod.json")"
         has "... and never runs beside it" "egmp-carplay-ev-routing" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conflicts"])' "$MOD/mod.json")"
@@ -394,6 +394,45 @@ unit $P "$FULL"
 eng plan
 hasnt "full build alone: loads" "egmp-aa-ev won't load" "$out"
 has "... says it runs without them" "optional" "$out"
+fi
+
+if [ $OLD20 = 0 ]; then
+echo "=== from the standalone build to the full one"
+# HMG-API 2.0's catalogue planner (catalog-plan, updates) with a cached catalogue made from the
+# built mod.json files, both signed with one throwaway key, as ours are with one key: the owner of
+# the standalone build is offered the full one, which goes in and takes the old one out in one go
+sig() { java -cp "$CP" hmgapi.engine.Signing "$@"; }
+sig keygen "$D/a.key" > /dev/null; sig keygen "$D/o.key" > /dev/null
+owner() {   # owner <catalogue mod folder> <installed mod folder>=<version>=<key>...: a unit with those installed
+    C=$1; shift
+    unit $P
+    for x in "$@"; do
+        d=${x%%=*}; v=${x#*=}; k=${v#*=}; v=${v%%=*}
+        id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$d/mod.json")
+        cp -r "$d" "$R/data/hmgapi/mods/$id"
+        python3 -c 'import json,sys; p=sys.argv[1]; m=json.load(open(p)); m["version"]=sys.argv[2]; json.dump(m,open(p,"w"))' "$R/data/hmgapi/mods/$id/mod.json" "$v"
+        sig sign "$R/data/hmgapi/mods/$id" "$k" > /dev/null
+    done
+    python3 - "$C/mod.json" "$R/data/hmgapi" "$(sig uuid "$D/a.key")" <<'PY3'
+import json, os, sys, time
+mod, root, uuid = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
+en = {k: mod[k] for k in ("id", "name", "version", "hmgapi", "requires", "conflicts", "replaces", "system") if k in mod}
+en.update(uuid=uuid, repo=mod["repo"], download=mod["repo"] + "/releases/download/x/x.zip", sha256="0" * 64)
+os.makedirs(root + "/catalog", exist_ok=True)
+json.dump({"checked": int(time.time() * 1000), "mods": [en]}, open(root + "/catalog/catalog.json", "w"))
+json.dump({"authors": {uuid: {"name": "Test"}}}, open(root + "/maps/authors.json", "w"))
+PY3
+}
+steps() { printf '%s' "$out" | python3 -c 'import json,sys; t=sys.stdin.read(); d=json.loads(t[t.index("{"):]); print("ok" if d["ok"] else "not ok", ", ".join(s["action"] + " " + s["id"] for s in d["steps"]), d.get("problems") or "")'; }
+owner "$FULL" "$SOLO=0.8.4=$D/a.key"
+eng updates
+has "standalone 0.8.4's owner is offered the full build" "egmp-aa-ev in place of egmp-aa-ev-standalone" \
+    "$(printf '%s' "$out" | python3 -c 'import json,sys; t=sys.stdin.read(); print("; ".join(m["id"] + " in place of " + m["replaces"]["id"] for m in json.loads(t[t.index("{"):])["mods"] if m.get("replaces")))')"
+eng catalog-plan egmp-aa-ev
+has "... in one go, the standalone build taken out" "ok install egmp-aa-ev, remove egmp-aa-ev-standalone" "$(steps)"
+owner "$FULL" "$SOLO=0.8.4=$D/o.key"
+eng catalog-plan egmp-aa-ev
+hasnt "... but not another author's mod of that name" "remove egmp-aa-ev-standalone" "$(steps)"
 fi
 
 [ -f "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt" ] && { echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"; }
