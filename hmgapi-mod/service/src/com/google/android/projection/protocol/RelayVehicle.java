@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * PrecondCore's car, in the relay service: HMG-API's readings and its reviewed
  * "conditioning" command. The core's command profile maps onto it as:
- *   Start    (65 km, 66 min, 62 = 2,3) -> conditioning auto-start &lt;km&gt; &lt;min&gt;
+ *   Start    (65 km, 66 min, 62 = 2,3) -> conditioning auto-start &lt;km&gt; &lt;min&gt;, if it's nobody else's
  *   Maintain (65 km, 66 min every 5 s) -> conditioning route &lt;km&gt; &lt;min&gt;
  *   Cancel   (65 2047, 66 1023, 62 = 0,0) -> conditioning stop, only if it's ours
  *
@@ -160,7 +160,8 @@ final class RelayVehicle implements PrecondCore.Vehicle {
         if (!permission.mayStart()) {
             throw new PrecondCore.Refused("refused", "automatic preconditioning is off, or not for this car", HANDS_OFF_RETRY_MS);
         }
-        owned.set(true);   // first: a crash from here on must find it
+        askFirst();
+        owned.set(true);   // before the start: a crash from here on must find it
         String answer;
         try {
             answer = api.command("conditioning", "auto-start", String.valueOf(km), String.valueOf(min));
@@ -177,6 +178,27 @@ final class RelayVehicle implements PrecondCore.Vehicle {
             throw new PrecondCore.Refused("hands_off", "hands off: " + answer.substring(3), HANDS_OFF_RETRY_MS);
         }
         started = true;
+    }
+
+    /**
+     * Whose the request is, before "ours" is recorded: after a crash that record alone lets a
+     * stop go out where HMG-API doesn't say who the holder is (no permission), and it would be
+     * another mod's. Nothing has been sent yet, so no failure here needs a cancel.
+     */
+    private void askFirst() throws PrecondCore.Refused {
+        String holder;
+        try {
+            holder = holder(api.command("conditioning", "status"));
+        } catch (Exception e) {
+            String code = refusal(e.getMessage());
+            if (code == null) {
+                throw new PrecondCore.Refused("status_unreadable", "HMG-API doesn't say who has the conditioning: " + e.getMessage(), HANDS_OFF_RETRY_MS);
+            }
+            throw new PrecondCore.Refused(code, e.getMessage(), REFUSED_RETRY_MS);
+        }
+        if (holder != null && holder.length() > 0 && !holder.equals(mod)) {
+            throw new PrecondCore.Refused("hands_off", "hands off: already conditioning (" + holder + ")", HANDS_OFF_RETRY_MS);
+        }
     }
 
     private void route() throws Exception {

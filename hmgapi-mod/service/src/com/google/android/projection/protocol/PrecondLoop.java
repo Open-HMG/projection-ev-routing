@@ -38,7 +38,12 @@ public final class PrecondLoop {
 
         Map<String, String> vehicle(String... names) throws Exception;
 
-        /** the mod's settings: the owner's values over the defaults, as text */
+        /**
+         * What the owner has saved of the mod's settings, as text. A setting never saved isn't
+         * there, nor are any before the first save: HMG-API's setting-get hands over the saved
+         * file, without the defaults (only the hooks in the apps get those). So whoever reads
+         * one here takes a missing one as its default in settings.json.
+         */
         Map<String, String> settings() throws Exception;
     }
 
@@ -362,16 +367,17 @@ public final class PrecondLoop {
     }
 
     /**
-     * May this phone's route start preconditioning: the "preconditioning" setting, on the
-     * cars it was made for; for the iPhone precond_carplay "on" too ("watch" only follows
-     * the route). Not known yet counts as yes: the core waits then, "settings_unreadable".
+     * May this phone's route start preconditioning: the "preconditioning" setting (on unless
+     * the owner turned it off), on the cars it was made for; for the iPhone precond_carplay
+     * "on" too (never by default; "watch" only follows the route). Settings not read yet count
+     * as yes: the core waits then, "settings_unreadable".
      */
     private boolean starts(String src) {
         if (!egmp) {
             return false;
         }
         Map<String, String> s = settings;
-        return s == null || ("true".equals(s.get("preconditioning"))
+        return s == null || (!"false".equals(s.get("preconditioning"))
                 && (!PrecondHub.CP.equals(src) || "on".equals(s.get("precond_carplay"))));
     }
 

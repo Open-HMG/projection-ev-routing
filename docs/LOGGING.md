@@ -194,7 +194,7 @@ The `cp_*` columns are the CarPlay half's (it runs in another process and tells 
 | `too_far` | more than the start window away (`precond_window_min`) |
 | `start_limit` | this route's starts are used up (`precond_max_starts`) |
 | `journal` | the journal of running requests can't be written, or couldn't be read when the relay service started |
-| `status_unreadable` | the car's READY, setting or indicator couldn't be read |
+| `status_unreadable` | the car's READY, setting or indicator couldn't be read, or HMG-API didn't answer who has the conditioning |
 | `hands_off` | the car is already conditioning, started by someone else |
 | `setting_off:<value>` | the car's own **Battery conditioning** EV setting isn't on (HEV `EV_BATTERYCONDITIONING`, 2 = on) |
 | `not_ready:<value>` | the car isn't READY (HEV `EV_RDY`, 1 = READY) |

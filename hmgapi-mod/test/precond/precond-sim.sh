@@ -26,6 +26,8 @@ RULES = [
     ("route-block", LOOP, "hub.block(p.route);", ""),
     ("sticky-owner", HUB, "if (!other.guiding() || may(owner) || !may(other)) {", "if (!other.guiding() || !may(other)) {"),
     ("stop-rule", CAR, "holder == null ? !owned.owned : !holder.equals(mod)", "false"),
+    ("default-on", LOOP, "!\"false\".equals(s.get(\"preconditioning\"))", "\"true\".equals(s.get(\"preconditioning\"))"),
+    ("ask-before-ours", CAR, "        askFirst();\n", ""),
     ("start-policy", LOOP, "|| \"on\".equals(s.get(\"precond_carplay\"))", "|| true"),
     ("age-to-start", HUB, "now - p.f.t > CP_START_AGE_MS", "false"),
     ("age-to-hold", HUB, "now - p.f.t > CP_HOLD_AGE_MS", "false"),

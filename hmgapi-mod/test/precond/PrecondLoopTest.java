@@ -32,13 +32,10 @@ public final class PrecondLoopTest {
     /** HMG-API: answers what it's told to, in turn, and "ok ..." after that */
     static class Api implements PrecondLoop.Api {
         final List<String> asked = Collections.synchronizedList(new ArrayList<String>());
+        /** what the owner saved: nothing, as on a new install */
         final Map<String, String> settings = new HashMap<String, String>();
         String status = "ok off", answer = "ok";
         volatile CountDownLatch hold;
-
-        Api() {
-            settings.put("preconditioning", "true");
-        }
 
         @Override
         public String command(String name, String... args) throws Exception {
@@ -203,7 +200,7 @@ public final class PrecondLoopTest {
         l.answer(facts(++seq, 3, 1), 0);
         l.step(0);
         l.step(5000);
-        check("... and the last route is known: " + api.asked, api.drain().equals("auto-start 30 25")
+        check("... and the last route is known: " + api.asked, api.drain().equals("status | auto-start 30 25")
                 && l.answer("precond", 0).startsWith("ok 1 aa 3 "));
         for (int i = 0; i < 200; i++) {
             l.answer(facts(++seq, 10 + i, i % 2), 0);
@@ -260,6 +257,55 @@ public final class PrecondLoopTest {
                 && l.answer("precond", 5000).endsWith(" 0"));
         check("... but for the one whose route it is, once", l.answer(facts(2, 1, 1), 5000).endsWith(" 1")
                 && l.answer(facts(3, 1, 1), 5000).endsWith(" 0"));
+    }
+
+    // ---- the settings
+
+    /** what a route to a fast charger makes the relay ask HMG-API for, with these settings saved (key, value, ...) */
+    static String sent(String src, String... saved) {
+        Api api = new Api();
+        for (int i = 0; i < saved.length; i += 2) {
+            api.settings.put(saved[i], saved[i + 1]);
+        }
+        PrecondLoop l = loop(api, new Mem(), null);
+        l.begin(0);
+        l.answer("facts 1 " + src + " 5 1 1 1 1000 1:150:-:-:7 32000:1600", 1000);
+        l.step(1000);
+        l.step(6000);
+        return api.drain();
+    }
+
+    /** HMG-API hands over what was saved, without the defaults: they are settings.json's here too */
+    static void testSettings() throws Exception {
+        String start = "status | auto-start 32 27";
+        check("nothing ever saved: Android Auto starts", sent("aa").equals(start));
+        check("... the iPhone doesn't", sent("cp").isEmpty());
+        check("only another setting saved: the same", sent("aa", "ev_log", "false").equals(start) && sent("cp", "ev_log", "false").isEmpty());
+        check("turned off: nobody", sent("aa", "preconditioning", "false").isEmpty()
+                && sent("cp", "preconditioning", "false", "precond_carplay", "on").isEmpty());
+        check("the iPhone's on, the other never saved: both", sent("cp", "precond_carplay", "on").equals(start)
+                && sent("aa", "precond_carplay", "on").equals(start));
+        check("watch only, or anything else: not the iPhone", sent("cp", "precond_carplay", "watch").isEmpty()
+                && sent("cp", "precond_carplay", "true").isEmpty() && sent("aa", "precond_carplay", "watch").equals(start));
+        check("a threshold alone", sent("aa", "precond_min_kw", "200").isEmpty() && sent("aa", "precond_window_min", "20").isEmpty());
+
+        Map<String, String> d = new HashMap<String, String>();
+        List<String> all = new ArrayList<String>();
+        String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("../hmgapi-mod/settings.json")), "UTF-8");
+        for (Object o : (List<?>) hmgapi.engine.Json.object(json).get("settings")) {
+            Map<?, ?> s = (Map<?, ?>) o;
+            d.put((String) s.get("key"), String.valueOf(s.get("default")));
+        }
+        for (String k : new String[] {"preconditioning", "precond_carplay", "precond_min_kw", "precond_window_min", "precond_arrival_m", "precond_max_starts"}) {
+            check("settings.json has a default for " + k, d.containsKey(k));
+            all.add(k);
+            all.add(d.get(k));
+        }
+        String[] saved = all.toArray(new String[0]);
+        check("settings.json's defaults, saved: as nothing saved", sent("aa", saved).equals(sent("aa")) && sent("cp", saved).equals(sent("cp")));
+        PrecondCore.Config a = PrecondLoop.config(d), b = PrecondLoop.config(new HashMap<String, String>());
+        check("... and the same thresholds", a.minDcKw == b.minDcKw && a.windowSeconds == b.windowSeconds
+                && a.arrivalMeters == b.arrivalMeters && a.maxStartsPerRoute == b.maxStartsPerRoute);
     }
 
     static void testThread() throws Exception {
@@ -335,7 +381,7 @@ public final class PrecondLoopTest {
         RelayVehicle v = vehicle(api, true);
         check("the readings", v.readEnabled() == 2 && v.readReady() == 1 && v.readIndicator() == 0);
         start(v, 30, 20);
-        check("a start: auto-start with the route values", api.drain().equals("auto-start 30 20") && v.owned.owned);
+        check("a start: asked whose it is, then auto-start with the route values", api.drain().equals("status | auto-start 30 20") && v.owned.owned);
         v.write(PrecondCore.TX_ROUTE_KM, new int[] {25});
         v.write(PrecondCore.TX_REMAIN_MIN, new int[] {17});
         check("new values: one route command", api.drain().equals("route 25 17"));
@@ -346,6 +392,7 @@ public final class PrecondLoopTest {
         check("nothing after a stop but another stop", api.drain().equals("status | stop"));
 
         for (String s : new String[] {"ok waiting (launchpad)", "ok off", "ok timed_out"}) {
+            api.status = "ok off";
             start(v, 30, 20);
             api.drain();
             api.status = s;
@@ -359,6 +406,7 @@ public final class PrecondLoopTest {
         check("a status we don't know: ours is still stopped", api.drain().equals("status | stop"));
         stop(v);
         check("... and what isn't, isn't", api.drain().equals("status"));
+        api.status = "ok off";
         start(v, 30, 20);
         api.drain();
         api.status = "HMG-API isn't running (hmgapid)";
@@ -369,6 +417,28 @@ public final class PrecondLoopTest {
             threw = true;
         }
         check("HMG-API not there: the stop fails, for the core to try again", threw && v.owned.owned && api.drain().equals("status"));
+
+        // who has it is asked before a start is recorded as ours: any answer but "nobody" or "you" ends it there
+        String[][] holders = {
+            {"ok waiting (launchpad)", "hands_off"},
+            {"ok off (launchpad)", "hands_off"},
+            {"refused: the owner hasn't allowed conditioning for egmp-aa-ev yet (HMG-API app: Mods, egmp-aa-ev)", "refused_permission"},
+            {"refused: something new", "refused"},
+            {"refused: the car's service failed (java.lang.IllegalStateException)", "status_unreadable"},
+            {"HMG-API isn't running (hmgapid)", "status_unreadable"},
+            {"ok off", ""},
+            {"ok waiting (egmp-aa-ev)", ""},
+            {"ok something new entirely", ""},
+        };
+        for (String[] a : holders) {
+            RelayVehicle x = vehicle(api, true);
+            api.status = a[0];
+            api.drain();
+            String code = startCode(x), sent = api.drain();
+            check("before a start, " + a[0] + ": " + code + ", " + sent, code.equals(a[1]) && x.owned.owned == a[1].isEmpty()
+                    && sent.equals(a[1].isEmpty() ? "status | auto-start 30 20" : "status"));
+        }
+        api.status = "ok off";
 
         String[][] answers = {
             {"refused: the pack is warm (24 °C / 75 °F; this car usually won't heat at 21 °C / 70 °F or warmer); add \"warm\" to send it anyway", "refused_warm"},
@@ -428,6 +498,7 @@ public final class PrecondLoopTest {
         testFacts();
         testQueue();
         testNotice();
+        testSettings();
         testThread();
         testVehicle();
         System.out.println("PrecondLoopTest: " + passed + " passed, " + failed + " failed");

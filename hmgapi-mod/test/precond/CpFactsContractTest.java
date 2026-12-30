@@ -288,6 +288,19 @@ public final class CpFactsContractTest {
         check("\"Precondition the battery\" off: not for the iPhone either", d.sent().isEmpty());
         d.good("preconditioning off");
 
+        // a new install: nothing saved, so HMG-API hands the relay no settings at all
+        d = new Drive("on");
+        d.world.settings.clear();
+        d.world.boot();
+        d.phone.stop(CpPhone.EXPECTED, 350000).at(32000, 1620);
+        d.run(4);
+        check("no setting ever saved: the iPhone's route starts nothing", d.sent().isEmpty() && !d.world.asked.toString().contains("start"));
+        d.world.aa = PrecondSim.phone("aa");
+        d.world.send(d.world.aa);
+        d.run(2);
+        check("... Android Auto's does", d.sent().equals("START 30/25") && d.status(2).equals("aa"));
+        d.good("nothing saved");
+
         // the car's own setting: the notice, word for word, on the iPhone's screen once
         check("the notice is PrecondCore's: " + CpPhone.SETTING_OFF_NOTICE, PrecondCore.SETTING_OFF_NOTICE.equals(CpPhone.SETTING_OFF_NOTICE));
         d = new Drive("on");

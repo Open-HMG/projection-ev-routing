@@ -103,6 +103,7 @@ public final class PrecondSim {
     static final class World implements PrecondLoop.Api, PrecondLoop.Store {
         final SimCar car = new SimCar();
         final List<String> log = new ArrayList<String>(), asked = new ArrayList<String>();
+        /** what the owner saved, as HMG-API hands it over: "preconditioning" isn't there until somebody turns it off */
         final Map<String, String> settings = new HashMap<String, String>();
         final Map<String, Integer> starts = new HashMap<String, Integer>();
         final File owned;
@@ -114,10 +115,14 @@ public final class PrecondSim {
         boolean aaUp = true, cpUp = true;
         // faults
         boolean hmgUp = true, loseAnswer, settingsFail, diskFail, diskUnreadable;
+        /** loseAnswer: to the next command that begins with this */
+        String loseTo = "";
         int loseStops;
         int crashAt = -1, points;   // the crashAt-th write or command, counted before and after each
         // for look()
         long aaSeen = now, cpSeen = now, hmgSince = now;
+        /** an answer of HMG-API's got lost then: a cancel that fails for it is sent again at the next step */
+        long lostAt;
         /** the routes the phones are on, by what they last said, and may be started for */
         String aaOn = "", cpOn = "";
         String wrong = "";
@@ -126,9 +131,7 @@ public final class PrecondSim {
             owned = File.createTempFile("owned", "");
             owned.deleteOnExit();
             owned.delete();
-            settings.put("preconditioning", "true");
             settings.put("precond_carplay", carplay ? "on" : "watch");
-            settings.put("precond_max_starts", "3");
             car.now = now;
         }
 
@@ -212,8 +215,9 @@ public final class PrecondSim {
                 }
             }
             point();
-            if (loseAnswer) {
+            if (loseAnswer && args[0].startsWith(loseTo)) {
                 loseAnswer = false;
+                lostAt = now;
                 throw new Exception("no answer from the vehicle service");
             }
             return answer;
@@ -328,10 +332,10 @@ public final class PrecondSim {
                 wrong = "held with both phones' apps silent for " + (now - Math.max(aaSeen, cpSeen)) / 1000 + " s";
             }
             String route = heldRoute();
-            if (mine && !route.equals(aaOn) && !route.equals(cpOn) && now - hmgSince > 75000) {
+            if (mine && !route.equals(aaOn) && !route.equals(cpOn) && now - hmgSince > 75000 && now - lostAt > 15000) {
                 wrong = "held for a route or a stop no phone is on: " + disk;
             }
-            int max = Integer.parseInt(settings.get("precond_max_starts"));
+            int max = PrecondCore.DEFAULT_CONFIG.maxStartsPerRoute;
             for (Map.Entry<String, Integer> e : starts.entrySet()) {
                 if (e.getValue() > max) {
                     wrong = e.getValue() + " starts on a route";
@@ -681,6 +685,20 @@ public final class PrecondSim {
         w.run(1);
         check("a new route goes by the settings as they are now", w.sent().isEmpty() && w.status(3).equals("0"));
         w.good("settings");
+
+        // nothing saved at all
+        w = new World(false);
+        w.settings.clear();
+        w.boot();
+        w.cp = phone("cp");
+        w.send(w.cp);
+        w.run(5);
+        check("no setting ever saved: the iPhone starts nothing", w.asked.isEmpty());
+        w.aa = phone("aa");
+        w.send(w.aa);
+        w.run(2);
+        check("... Android Auto does", w.sent().equals("START 30/25") && w.status(2).equals("aa"));
+        w.good("nothing saved");
     }
 
     static void dataAge() throws Exception {
@@ -809,6 +827,25 @@ public final class PrecondSim {
         check("... and theirs goes on after our route", w.sent().isEmpty() && OTHER.equals(w.car.holder()));
         w.good("hands off");
 
+        // the same without the owner's permission, so that HMG-API doesn't say who has it, and
+        // the relay dies at every point of its try in turn
+        int points = 1;
+        for (int at = 1; at <= points; at++) {
+            w = new World(true);
+            w.other("start");
+            w.sent();
+            w.car.permission = "no";
+            w.crashAt = at;
+            w.boot();
+            w.aa = phone("aa");
+            w.send(w.aa);
+            w.run(3);
+            points = Math.max(points, w.points);
+            check("another mod's request, no permission, crash at " + at + ": theirs goes on", w.sent().isEmpty() && OTHER.equals(w.car.holder()));
+            w.good("no permission, crash at " + at);
+        }
+        check("... points: " + points, points >= 5);
+
         // the car breaks off a start: HMG-API calls that "refused" too, but it may have been taken
         w = new World(phone("aa"));
         w.car.breaks = true;
@@ -821,8 +858,16 @@ public final class PrecondSim {
 
         w = new World(phone("aa"));
         w.loseAnswer = true;
+        w.loseTo = "auto-start";
         w.run(1);
         check("an answer that got lost: cancelled", w.sent().equals("START 30/25 STOP") && w.car.holder() == null);
+        w = new World(phone("aa"));
+        w.loseAnswer = true;
+        w.run(1);
+        check("... to the question before the start: nothing sent, nothing kept: " + w.status(4) + " " + w.disk,
+                w.sent().isEmpty() && w.status(4).equals("status_unreadable") && w.disk == null);
+        w.run(12);
+        check("... started a minute later", w.sent().equals("START 30/25"));
         w.good("lost answer");
     }
 
@@ -928,7 +973,7 @@ public final class PrecondSim {
                 w.settingsFail = w.car.unreadable = false;
                 w.car.ready = 1;
                 w.car.setting = 2;
-                w.settings.put("preconditioning", "true");
+                w.settings.remove("preconditioning");
             }
             Phone p = r.nextBoolean() ? w.aa : w.cp;
             switch (r.nextInt(26)) {
@@ -966,8 +1011,12 @@ public final class PrecondSim {
                     w.hmgUp = r.nextInt(3) > 0;
                     w.settingsFail = r.nextInt(4) == 0;
                     break;
-                case 23: w.crashAt = w.points + 1 + r.nextInt(4); break;
-                case 24: w.loseAnswer = r.nextBoolean(); w.car.breaks = r.nextInt(3) == 0; break;
+                case 23: w.crashAt = w.points + 1 + r.nextInt(8); break;   // a start is six: the journal, who has it, the start
+                case 24:
+                    w.loseAnswer = r.nextBoolean();
+                    w.loseTo = r.nextBoolean() ? "" : "auto-start";
+                    w.car.breaks = r.nextInt(3) == 0;
+                    break;
                 default: w.settings.put(r.nextBoolean() ? "preconditioning" : "x", r.nextInt(4) > 0 ? "true" : "false"); break;
             }
             p = r.nextBoolean() ? w.aa : w.cp;

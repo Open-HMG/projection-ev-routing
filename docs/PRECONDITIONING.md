@@ -13,7 +13,7 @@ Apple Maps  -> iAP2 service: the CarPlay half ----/   facts ... cp
 ```
 
 - **The phones' halves only report.** Maps' route payloads come from `gpm.navigation_status.next_turn` event 33 (the turn-by-turn library patch), guidance from `gpm.navigation_status.status`, the session end from `gpm.receiver.destroy` / `gpm.receiver_service.disconnected`. `AaFeed` makes one line of it all; changes go out at once, distances every 2 s at most, everything again every 5 s. When Maps names other stops, or in another order, the old distances are dropped and the new next stop's goes out as soon as Maps sends it (right after): otherwise a charger 300 km away would for a moment be 5 km away.
-- **The relay service decides**, with one `PrecondCore`, because it is the only process that may send HMG-API's vehicle commands and the only one that sees both phones. It reads the car (`hv.ready`, `hv.conditioning`, `hv.conditioning_active`) and the mod's settings itself: at start, on a new route, and every 10 s during one. The thresholds (`precond_min_kw`, `precond_window_min`, `precond_arrival_m`, `precond_max_starts`) apply to the current route too.
+- **The relay service decides**, with one `PrecondCore`, because it is the only process that may send HMG-API's vehicle commands and the only one that sees both phones. It reads the car (`hv.ready`, `hv.conditioning`, `hv.conditioning_active`) and the mod's settings itself: at start, on a new route, and every 10 s during one. HMG-API gives a service only what the owner has saved, so a setting that isn't there counts as its default (`settings.json`): preconditioning on, `precond_carplay` off. The thresholds (`precond_min_kw`, `precond_window_min`, `precond_arrival_m`, `precond_max_starts`) apply to the current route too.
 - **HMG-API keeps its own guards**: READY, the Battery Conditioning setting, a warm pack, the owner's permission, one request for the unit, a stop by hand wins, and an end when the car's indicator doesn't come on in time. The mod never sends `warm` or a manual `start`, which would go past them.
 
 ### The socket
@@ -53,7 +53,7 @@ Before the first command of a request goes out, the relay writes the journal `st
 
 Should the journal be lost or damaged, `conditioning.owned` beside it, which is written before each start too, or the damaged file itself still leads to the cancel; which route it was isn't known then, and none is barred. With a journal that can't be read at all there is no automatic start until the service restarts (`journal`). A cancel HMG-API doesn't answer is tried again every minute after the first 12 tries.
 
-A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. Status and stop are two calls, which leaves a gap of some milliseconds.
+A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. A start asks for the holder too, before `conditioning.owned` is written: where the owner hasn't allowed the command HMG-API doesn't name the holder, and after a crash that record alone would have ended another mod's request. Status and stop are two calls, which leaves a gap of some milliseconds.
 
 While the relay is down, HMG-API goes on with the last distance and time (it is restarted after 1 s, and later the more often it fails).
 
@@ -74,7 +74,7 @@ While the relay is down, HMG-API goes on with the last distance and time (it is 
 | `settings_unreadable` | the mod's settings couldn't be read yet |
 | `relay_down` | the relay service hasn't answered Google's app for 30 s, or 75 s with no route (state `ERROR`) |
 
-A refused start was never sent, so it isn't counted, and it is tried again after 5 minutes. HMG-API has one refusal that isn't one: "the car's service failed" can come after half a start went out. That one is cancelled like any failed start.
+A refused start was never sent, so it isn't counted, and it is tried again after 5 minutes (after 1 minute when somebody else has the conditioning, `hands_off`, or HMG-API doesn't answer who has it, `status_unreadable`). HMG-API has one refusal that isn't one: "the car's service failed" can come after half a start went out. That one is cancelled like any failed start.
 
 ### Google's app without Android Auto
 
