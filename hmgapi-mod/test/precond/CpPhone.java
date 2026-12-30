@@ -92,6 +92,15 @@ public final class CpPhone {
         return this;
     }
 
+    /**
+     * a message with nothing in it that rg_parse.c reads: it doesn't count as an update there
+     * (carplay/tests/rg_host_test.c), whatever else it leaves behind
+     */
+    public CpPhone unknown() {
+        read[NextStop.ODD] ^= 1 << 7;
+        return this;
+    }
+
     public void end() {
         nothing();
         read[NextStop.STATE] = NONE;

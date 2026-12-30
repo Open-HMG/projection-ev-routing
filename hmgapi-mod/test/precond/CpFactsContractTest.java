@@ -228,6 +228,30 @@ public final class CpFactsContractTest {
         check("over 10 min: stopped", d.sent().equals("STOP"));
         d.good("old data, held");
 
+        d = running();
+        for (int i = 0; i < 119; i++) {
+            d.phone.unknown();
+            d.run(1);
+        }
+        check("only messages we can't read, just under 10 min: held", d.sent().isEmpty());
+        for (int i = 0; i < 3; i++) {
+            d.phone.unknown();
+            d.run(1);
+        }
+        check("... over 10 min: stopped", d.sent().equals("STOP"));
+        d.good("unknown messages, held");
+
+        d = new Drive("on");
+        d.world.car.ready = 0;
+        d.phone.stop(CpPhone.EXPECTED, 150000).at(30000, 1500);
+        for (int i = 0; i < 17; i++) {
+            d.world.car.ready = i < 14 ? 0 : 1;
+            d.phone.unknown();
+            d.run(1);
+        }
+        check("only messages we can't read for over 60 s: no start: " + d.status(4), d.sent().isEmpty() && d.status(4).equals("old_data"));
+        d.good("unknown messages, start");
+
         d = new Drive("on");
         d.world.car.ready = 0;
         d.phone.stop(CpPhone.EXPECTED, 150000).at(30000, 1500);

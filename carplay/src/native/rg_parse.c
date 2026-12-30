@@ -37,7 +37,8 @@ typedef struct {
 } RgUpdate;
 /* what the messages say together */
 typedef struct {
-    u32 updates,bad,odd;         /* messages used, malformed ones dropped, ids ever odd */
+    u32 updates,bad,odd;         /* messages that said something we read (NextStop's age counts from these),
+                                    malformed ones dropped, ids ever odd */
     u32 stop_gen;                /* another number: another next stop. Not for new facts about the same one */
     u32 ends;                    /* routes that ended */
     u32 known;                   /* RG_BIT(id): there is a value for this stop (1 and 4: for this route) */
@@ -133,9 +134,11 @@ static void rg_leave(RgRoute *r){
     rg_zero(r->energy,sizeof r->energy);rg_zero(r->st,sizeof r->st);
 }
 /* The phone sends what changed, so values stay until replaced. Whenever it isn't clear that
- * the charging facts are this stop's, rg_dc_watts gives nothing. */
+ * the charging facts are this stop's, rg_dc_watts gives nothing. A message without one value
+ * that could be read is no news: the old ones must go on ageing. */
 static void rg_apply(RgRoute *r,const RgUpdate *u){
-    r->updates++;r->odd|=u->odd;
+    if(u->have)r->updates++;
+    r->odd|=u->odd;
     r->known&=~(u->odd&(RG_BIT(P_STATE)|RG_BIT(P_METRES)|RG_BIT(P_SECONDS)));
     if(u->have&RG_BIT(P_STATE)){
         if(!u->state){                                     /* no route: nothing of the old one is kept */

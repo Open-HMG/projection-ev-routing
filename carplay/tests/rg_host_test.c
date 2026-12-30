@@ -70,6 +70,12 @@ static void to_a(Msg *m){
 static void route(void){
     static Msg m;
     to_a(&m);u32 g=R.stop_gen;CHECK(rg_dc_watts(&R)==350000 && !R.ends);
+    /* nothing we read in it: the values stay, and it is no news (NextStop would take them for new) */
+    CHECK(R.updates==1);feed(&m);CHECK(R.updates==1);
+    p32(&m,99,1);put(&m,21,"ab",2);feed(&m);CHECK(R.updates==1 && R.metres==90000 && rg_dc_watts(&R)==350000);
+    p8(&m,7,1);feed(&m);CHECK(R.updates==1 && !knows(7));                                              /* a distance that can't be read */
+    p32(&m,99,1);p32(&m,7,90000);feed(&m);CHECK(R.updates==2 && knows(7));                             /* beside one that can: news */
+    p8(&m,1,1);feed(&m);CHECK(R.updates==3);
     p32(&m,7,80000);feed(&m);CHECK(rg_dc_watts(&R)==350000 && R.stop_gen==g && R.metres==80000);       /* only changes are sent */
     p8(&m,1,5);feed(&m);CHECK(rg_dc_watts(&R)==350000 && R.stop_gen==g);                               /* rerouting */
     p8(&m,22,3);station(&m,0,800,350000);station(&m,2,240,11000);p32(&m,7,95000);feed(&m);CHECK(R.stop_gen==g);   /* said again */
