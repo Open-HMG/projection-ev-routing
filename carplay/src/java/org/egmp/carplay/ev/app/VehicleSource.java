@@ -9,6 +9,8 @@ public class VehicleSource {   // not final: the host test stands in for the car
     static final int AUXILIARY_ROUND_W=25;
     /** after the first average, a new one is sent only this far from the last (Maps re-plans on a change) */
     static final int AUXILIARY_STEP_W=400;
+    /** a status started this long after the last auxiliary sample starts its averages over (startSession) */
+    static final long AUXILIARY_STALE_NS=600000000000L;
     static final int CAPACITY_TOLERANCE_WH=1000;
     /** a BMS capacity no bundled profile matches is taken (estimate) in this range, once read this many polls running */
     static final int ESTIMATE_MIN_WH=30000,ESTIMATE_MAX_WH=120000,ESTIMATE_POLLS=3;
@@ -34,6 +36,8 @@ public class VehicleSource {   // not final: the host test stands in for the car
     private final double efficiency;
     private String charging,batterySource="unresolved";
     private String batterySelectionEvent;
+    /** the owner's capacity setting left out (resolveOverride): kept apart, so no later selection overwrites it before it's logged */
+    private String settingNotUsedEvent;
     public final String displayName;
     public final int dcW,acW;
     private Object adapter,binder;
@@ -41,12 +45,15 @@ public class VehicleSource {   // not final: the host test stands in for the car
     static final class AuxiliaryAverage {
         private final int initial;
         private int published;
-        private long started=-1,sum;
+        private long started=-1,sum,sampled;
         private int count;
         private boolean averaged;
         AuxiliaryAverage(int initial){this.initial=initial;published=initial;}
-        /** a new session: nothing of the last one's, which can be days old, goes into its averages */
-        void restart(){published=initial;started=-1;sum=0;count=0;averaged=false;}
+        /** start over if the last sample is old (the last drive's, say) or there is none; a phone that asks again mid-drive keeps the average */
+        void restartIfStale(long now){
+            if(sampled!=0 && now>=sampled && now-sampled<=AUXILIARY_STALE_NS)return;
+            published=initial;started=-1;sum=0;count=0;averaged=false;sampled=0;
+        }
         int update(Integer sample,long now){
             if(started<0)started=now;
             else if(now<started){started=now;sum=0;count=0;}
@@ -58,7 +65,7 @@ public class VehicleSource {   // not final: the host test stands in for the car
                 }
                 started=now;sum=0;count=0;
             }
-            if(sample!=null){int value=sample.intValue();if(value<0 || value>30000)throw new IllegalArgumentException("auxiliary sample");sum+=value;count++;}
+            if(sample!=null){int value=sample.intValue();if(value<0 || value>30000)throw new IllegalArgumentException("auxiliary sample");sum+=value;count++;sampled=now;}
             return published;
         }
         boolean hasAverage(){return averaged;}
@@ -158,7 +165,7 @@ public class VehicleSource {   // not final: the host test stands in for the car
     private void resolveOverride(int selected) throws Exception {
         if(capacityProfiles.optJSONObject(String.valueOf(selected))==null){
             overrideWh=0;
-            batterySelectionEvent="battery capacity setting not used: no "+selected+" Wh profile for this car (supported="+capacityProfiles.names()+"), automatic instead";
+            settingNotUsedEvent="battery capacity setting not used: no "+selected+" Wh profile for this car (supported="+capacityProfiles.names()+"), automatic instead";
             return;
         }
         charging=selectCharging(capacityProfiles,selected);
@@ -186,12 +193,19 @@ public class VehicleSource {   // not final: the host test stands in for the car
         return true;
     }
     static final int REFERENCE_WH=77400;
-    /** a CarPlay session starts: the learned values for it (useLearned), and no old auxiliary samples */
-    public synchronized boolean startSession(RelayState.Learned learned){auxiliaryAverage.restart();return useLearned(learned);}
+    /** the iPhone asks for the status (each time it does, not only once per connection): the learned values (useLearned), and no old auxiliary samples */
+    public synchronized boolean startSession(RelayState.Learned learned){auxiliaryAverage.restartIfStale(now());return useLearned(learned);}
     synchronized String chargingContract(){return charging;}
     String consumptionContract(){return consumption;}
     String batterySelection(){return maxWh==0?"automatic_bms":batterySource;}
-    synchronized String takeBatterySelectionEvent(){String event=batterySelectionEvent;batterySelectionEvent=null;return event;}
+    /** the next line to log about the battery, once each (a setting left out first), or null */
+    synchronized String takeBatterySelectionEvent(){
+        String event=settingNotUsedEvent;
+        if(event!=null){settingNotUsedEvent=null;return event;}
+        event=batterySelectionEvent;batterySelectionEvent=null;return event;
+    }
+    /** since boot, the unit's sleep included, so the last drive's samples are old after one; the host test sets it */
+    long now(){return android.os.SystemClock.elapsedRealtimeNanos();}
     public static String readFile(String path) throws Exception {
         InputStream in=new FileInputStream(path);
         try {ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
@@ -241,7 +255,7 @@ public class VehicleSource {   // not final: the host test stands in for the car
             if(!(s instanceof Number) || !(r instanceof Integer))throw new IOException("HSCAN types");
             double pct=((Number)s).doubleValue();int km=((Integer)r).intValue();
             if(km<0 || km>=2000)throw new IOException("HSCAN bounds");
-            soc=Double.valueOf(displayedSoc(pct));range=Integer.valueOf(km);sampledNs=System.nanoTime();
+            soc=Double.valueOf(displayedSoc(pct));range=Integer.valueOf(km);sampledNs=now();
         } catch(Exception failure){adapter=null;}
         Exception capacityFailure=null;
         try {
@@ -255,7 +269,7 @@ public class VehicleSource {   // not final: the host test stands in for the car
             if(learnedWh>0){try {int wh=ModelContracts.availableWh(hev(3,0x31),maxWh);availableWh=wh<0?null:Integer.valueOf(wh);}catch(Exception noEnergy){availableWh=null;}}
         } catch(Exception failure){binder=null;capacityFailure=failure;}
         if(maxWh==0)throw new IOException(capacityFailure==null?"BMS energy capacity unavailable":capacityFailure.getMessage());
-        long now=System.nanoTime();if(!fresh(sampledNs,now)){soc=null;range=null;}
+        long now=now();if(!fresh(sampledNs,now)){soc=null;range=null;}
         int publishedAuxiliary=auxiliaryAverage.update(auxiliarySample,now);
         return encode(minWh,maxWh,charging,consumption,soc,range,Integer.valueOf(publishedAuxiliary),auxiliaryAverage.hasAverage(),batterySource,availableWh);
     }

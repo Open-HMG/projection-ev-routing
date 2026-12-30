@@ -7,7 +7,11 @@ public final class ProducerHost {
     /** the car's values, for poll() */
     static final class Car extends VehicleSource {
         int capacity=77400,energy=0xffff,climate=10,heater=0;
+        long clock=1000000000L;
         Car(String profile,int override) throws Exception {super(null,profile,override);}
+        long now(){return clock;}
+        /** a poll this many seconds after the last one */
+        Snapshot after(int seconds) throws Exception {clock+=seconds*1000000000L;return poll();}
         Object[] display(){return new Object[]{Double.valueOf(50),Integer.valueOf(206)};}
         int hev(int transaction,Integer flag) throws java.io.IOException {
             if(transaction==27)return 2;
@@ -20,6 +24,8 @@ public final class ProducerHost {
             }
         }
     }
+    /** the auxiliary power a status has */
+    static double co(VehicleSource.Snapshot s) throws Exception {return new JSONObject(new String(s.consumption,"UTF-8")).getJSONObject("vehicle_parameters").getDouble("vehicle_auxiliary_power_w");}
     static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
     public static void main(String[] args) throws Exception {
         JSONArray fixtures=new JSONArray(new String(Files.readAllBytes(Paths.get(args[0])),"UTF-8"));
@@ -68,7 +74,9 @@ public final class ProducerHost {
         String ev6Profile=new String(Files.readAllBytes(Paths.get(args[2])),"UTF-8");
         check(new VehicleSource(null,ev6Profile,72600).batterySelection().equals("automatic_bms"),"EV6 with the Ioniq 5's 72.6 kWh setting: automatic");
         Car ev6=new Car(ev6Profile,72600);ev6.capacity=77400;
-        check(ev6.poll().values[1]==77400,"... and it gets the BMS capacity's profile");
+        ev6.startSession(null);check(ev6.poll().values[1]==77400,"... and it gets the BMS capacity's profile");
+        check(ev6.takeBatterySelectionEvent().indexOf("setting not used: no 72600 Wh profile")>=0,"... the setting left out is still logged after the first status");
+        check(ev6.takeBatterySelectionEvent().indexOf("source=BMS")>=0 && ev6.takeBatterySelectionEvent()==null,"... then what was taken instead, once each");
         String ioniq6Profile=new String(Files.readAllBytes(Paths.get(args[4])),"UTF-8");
         VehicleSource ioniq6=new VehicleSource(null,ioniq6Profile,53000);
         check(ioniq6.batterySelection().equals("settings_override_profile_53000"),"Ioniq 6 selects compiled 53 kWh profile");
@@ -126,11 +134,20 @@ public final class ProducerHost {
         car.heater=0;car.climate=0xffff;check(car.poll().values[2]==29800,"BMS energy with no climate power");
         car.climate=-2;check(car.poll().values[2]==29800,"BMS energy with the climate power unreadable");
         car.energy=0xffff;check(car.poll().values[2]==31472,"no BMS energy: SOC x capacity");
-        // a new session's auxiliary averages start over
-        VehicleSource.AuxiliaryAverage again=new VehicleSource.AuxiliaryAverage(400);
-        again.update(Integer.valueOf(3000),0);again.update(Integer.valueOf(3000),60000000000L);again.restart();
-        check(!again.hasAverage() && again.update(Integer.valueOf(1000),900000000000L)==400,"new session: the profile's default, not the last session's average");
-        check(again.update(Integer.valueOf(1000),960000000000L)==1000,"... and its first average is from its own samples");
+        // the same with learned values
+        Car ev6Learned=new Car(ev6Profile,72600);
+        check(ev6Learned.startSession(new RelayState.Learned("62943 1",dc)) && ev6Learned.poll().values[1]==62943,"a setting left out: the learned capacity is used");
+        check(ev6Learned.takeBatterySelectionEvent().indexOf("setting not used: no 72600 Wh profile")>=0
+            && ev6Learned.takeBatterySelectionEvent().indexOf("learned capacity=62943 Wh")>=0 && ev6Learned.takeBatterySelectionEvent()==null,"... and both are logged");
+        // the auxiliary averages, when the iPhone asks for the status again
+        Car aux=new Car(profile,0);aux.climate=140;aux.startSession(null);double standard=co(aux.poll());
+        check(co(aux.after(10))==standard && co(aux.after(60))==2950,"first average after a minute: "+standard);
+        aux.startSession(null);check(co(aux.after(10))==2950,"asked again mid-drive: the average stays");
+        aux.climate=-2;for(int i=0;i<30;i++)aux.after(10);
+        aux.startSession(null);check(co(aux.after(10))==2950,"... five minutes after the last sample too");
+        aux.climate=40;aux.clock+=601000000000L;aux.startSession(null);
+        VehicleSource.Snapshot next=aux.poll();check(co(next)==standard && next.auxiliarySource.equals("profile_default"),"the next drive: the profile's default, not the last drive's average");
+        check(co(aux.after(60))==950,"... and its first average is from its own samples");
         // a BMS capacity no bundled profile matches
         Car other=new Car(profile,0);other.capacity=63000;
         for(int i=0;i<2;i++)try{other.poll();throw new AssertionError("unmatched capacity taken at once");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("reported=63000 Wh")>=0,"unmatched capacity diagnostic");}

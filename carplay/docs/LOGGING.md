@@ -18,7 +18,7 @@ This feature was added in HMG-API 1.1.0-rc.6. Earlier supported versions can vie
 
 ## What EV Routing logs mean
 
-Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source; one this vehicle has no profile for is logged as not used. A capacity no bundled profile matches is logged as `battery profile estimated`, with the nearest profile it was scaled from.
+Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source, as the CarPlay service starts. One this vehicle has no profile for is logged then as `battery capacity setting not used`, and what was used instead follows with the first status; the `battery_capacity_setting=` line before them only repeats the setting. A capacity no bundled profile matches is logged as `battery profile estimated`, with the nearest profile it was scaled from.
 
 An unexpected BMS capacity (the first two reads of one that is then estimated, too) uses HMG-API's error channel and appears red in the log viewer. Identical retry failures are suppressed until the condition changes. The error reports the nearest profile, difference and ±1,000 Wh tolerance when applicable.
 

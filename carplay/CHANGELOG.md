@@ -1,7 +1,7 @@
 # Unreleased (in `egmp-aa-ev` 0.9.0's CarPlay half)
 
 - An invalid auxiliary reading (a unit the car doesn't send) costs only that sample. It used to drop the BMS energy read after it, so the current energy fell back to SOC × capacity.
-- Auxiliary averages start over with each CarPlay session.
+- Auxiliary averages start over when the last sample is over ten minutes old as the iPhone asks for the status (the next drive), so an old drive's average isn't sent.
 - A BMS capacity no bundled profile matches no longer leaves Apple Maps without EV data: the nearest profile is scaled to the capacity reported, and logged as an estimate. The reported capacity is what's sent.
 - A battery-capacity setting this car has no profile for (72.6 kWh on an EV6, say) is logged and left out, instead of keeping the mod from starting.
 

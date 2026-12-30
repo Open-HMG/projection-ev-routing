@@ -32,6 +32,7 @@ public final class AppProvider {
     public static synchronized void start(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh) throws Throwable {
         if(instance!=null)return;
         AppProvider next=new AppProvider(mod,app,service,profile,batteryCapacityOverrideWh);
+        next.logBattery();   // what the capacity setting did, before anything can fail
         try {
         int opened=NativeBridge.open();if(opened!=0)throw new IllegalStateException("native open="+opened);
         Object raw=Points.call(app.classLoader,"iap2.service.on_bind",service,new Intent());
@@ -49,14 +50,13 @@ public final class AppProvider {
         if(worker!=null)worker.interrupt();workerToken=token;
         worker=new Thread(new Runnable(){public void run(){
             try {
-                // the Android Auto half's learned capacity and DC curve, fixed for this session, and no auxiliary samples from the last one
+                // the Android Auto half's learned capacity and DC curve, fixed until the phone asks again, and no old auxiliary samples
                 // (its selection event is logged with the first status)
                 source.startSession(RelayState.read(RelayState.LOCAL_SOCKET));
                 while(subscription.current(token) && mod.enabled()){
                     try {
                         VehicleSource.Snapshot snapshot=source.poll();
-                        String selection=source.takeBatterySelectionEvent();
-                        if(selection!=null)mod.log("CarPlayEV "+selection);
+                        logBattery();
                         Object lock=Points.get(app.classLoader,"iap2.service.native_lock",null);
                         synchronized(lock){
                             if(!subscription.current(token) || !mod.enabled())return;
@@ -77,6 +77,7 @@ public final class AppProvider {
             } catch(InterruptedException ended){Thread.currentThread().interrupt();}
         }},"CarPlayEV");worker.setDaemon(true);worker.start();
     }
+    private void logBattery(){for(String e;(e=source.takeBatterySelectionEvent())!=null;)mod.log("CarPlayEV "+e);}
     private static String message(Throwable error){
         Throwable cause=error;
         while(cause.getCause()!=null && cause.getCause()!=cause)cause=cause.getCause();

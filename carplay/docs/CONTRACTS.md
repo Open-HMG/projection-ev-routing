@@ -63,7 +63,7 @@ The bundled Ioniq 5 consumption object, before runtime auxiliary replacement:
 
 ## From the Android Auto half's model (combined mod)
 
-In the combined mod (`egmp-aa-ev`, [#42](https://github.com/Open-HMG/projection-ev-routing/issues/42)), the Android Auto half learns the car and hands the relay service what it learned. When a CarPlay session starts, `RelayState` reads it and `ModelContracts` builds the contracts from it, unless the owner chose a **Battery capacity** (that override still selects a bundled variant):
+In the combined mod (`egmp-aa-ev`, [#42](https://github.com/Open-HMG/projection-ev-routing/issues/42)), the Android Auto half learns the car and hands the relay service what it learned. When the iPhone asks for the status, `RelayState` reads it and `ModelContracts` builds the contracts from it, unless the owner chose a **Battery capacity** (that override still selects a bundled variant):
 
 | Field | Sent | From |
 |---|---|---|
