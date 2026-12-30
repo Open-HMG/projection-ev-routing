@@ -1,7 +1,6 @@
 #!/bin/sh
 # Host tests: the preconditioning logic (NavProto + PrecondCore with a fake
-# vehicle and journal, plain JVM; ChargerAhead, a next-stop-only route source,
-# through it), the EV log row (EvDriveLog, SenderRowTest;
+# vehicle and journal, plain JVM), the EV log row (EvDriveLog, SenderRowTest;
 # android.jar plus small Log/SystemClock shims in test/shim), the EV log
 # aggregation, folder cap and buffered writer (EvLogTest), and the 4.1/8.1
 # capacity scaling (ScaleTest), and the on-car road load learning (RoadLearnTest;
@@ -14,10 +13,8 @@ OUT=build/test-classes
 rm -rf "$OUT"
 mkdir -p "$OUT"
 javac -nowarn -d "$OUT" \
-    src/$PKG/NavProto.java src/$PKG/PrecondCore.java src/$PKG/ChargerAhead.java \
-    test/PrecondTest.java test/ChargerAheadTest.java
+    src/$PKG/NavProto.java src/$PKG/PrecondCore.java test/PrecondTest.java
 java -cp "$OUT" com.google.android.projection.protocol.PrecondTest
-java -cp "$OUT" com.google.android.projection.protocol.ChargerAheadTest
 
 # EvDriveLog rows on the JVM (car services absent -> all unknown), EvRowAgg
 # and EvLogger, and the charge curve/table capacity scaling (scaleTemplate)
