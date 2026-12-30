@@ -48,6 +48,8 @@ public final class HmgApiEntry extends ModEntry {
     static final int EV_NAV_DUMP = 33;
 
     static volatile ModContext sMod;
+    /** this is Google's app, and the Android Auto half runs in it (appLoaded): the only process Precond is for */
+    static volatile boolean sInGpm;
 
     static boolean on(String key) {
         ModContext m = sMod;
@@ -459,6 +461,7 @@ public final class HmgApiEntry extends ModEntry {
                     + (on("model_learning") ? "" : ", learning off") + "; capacity from charges above 60%; DC charge"
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
         }
+        sInGpm = true;
         startEvRows();
         // what it learns, copied to the relay service for the mod's other processes (CarPlay)
         SharedState.start();
@@ -754,6 +757,7 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
+    /** HMG-API calls this in every app on the unit, since the mod is loaded in each. */
     @Override
     public void onSettingsChanged(ModContext mod) {
         tripSettings(mod);   // at once when sensor 26 is already offered; else from the next session
@@ -762,6 +766,9 @@ public final class HmgApiEntry extends ModEntry {
         }
         if (!mod.settingBoolean("live_data", true)) {
             LiveData.stop();
+        }
+        if (!sInGpm) {
+            return;   // no Precond in the other apps: it would start its thread, and ask the relay, in each
         }
         if (routeDataOn()) {
             Precond.check();

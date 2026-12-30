@@ -396,6 +396,29 @@ public final class PrecondRouteTest {
         endRoute();
     }
 
+    /** the mod is loaded in every app, and a saved setting is told to each: only Google's asks the relay */
+    static void otherApps() throws Exception {
+        java.lang.reflect.Field handler = Precond.class.getDeclaredField("sHandler");
+        handler.setAccessible(true);
+        Constructor<?> c = hmgapi.hook.LoadedApp.class.getDeclaredConstructor(String.class, String.class, ClassLoader.class, android.content.Context.class);
+        c.setAccessible(true);
+        hmgapi.hook.ModContext mod = HmgApiEntry.sMod;
+        HmgApiEntry e = new HmgApiEntry();
+        for (String app : new String[] {"com.android.settings", "com.tcc.iap2server", HmgApiEntry.GPM + ".other"}) {
+            HmgApiEntry.sMod = null;   // as in a process appLoaded had nothing to do in
+            e.appLoaded(mod, (hmgapi.hook.LoadedApp) c.newInstance(app, app, null, null));
+            e.onSettingsChanged(mod);
+            e.onEnabled(mod, false);
+            check("a setting changed, in " + app + ": no thread, nobody asked: " + UNIT.lines, handler.get(null) == null && UNIT.lines().isEmpty());
+        }
+        HmgApiEntry.sMod = mod;
+        HmgApiEntry.sInGpm = true;
+        e.onSettingsChanged(mod);
+        check("... in Google's app the relay is asked: " + UNIT.lines, handler.get(null) != null && UNIT.lines().equals("precond"));
+        run(1);
+        UNIT.lines();
+    }
+
     public static void main(String[] a) throws Throwable {
         File dir = File.createTempFile("precond", "");
         dir.delete();
@@ -409,6 +432,7 @@ public final class PrecondRouteTest {
         set(false, true);
         check("nothing asked yet: off", Precond.state() == PrecondCore.ST_OFF && Precond.source().isEmpty());
 
+        otherApps();
         Precond.watch();
         check("GPM's process starts: the status is asked for: " + UNIT.lines, UNIT.lines().equals("precond"));
         check("beta 2's journal is gone", !old.exists());
@@ -440,8 +464,9 @@ public final class PrecondRouteTest {
         check("a distance each second: a line every other: " + s, s.split(" \\| ").length >= 5 && s.split(" \\| ").length <= 6);
         distance(30000, 1200);
 
-        // the same route, once the owner turns it on
+        // the same route, once the owner turns it on (which HMG-API then has no saved value for, or "true")
         set(true, true);
+        UNIT.settings.clear();
         Precond.check();
         run(3);
         s = UNIT.asked();

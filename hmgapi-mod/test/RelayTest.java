@@ -175,6 +175,15 @@ public final class RelayTest {
         check("another app is refused before its request is read", !RelayService.known(10070, gpm, cp) && !RelayService.known(-1, -1, -1)
                 && RelayService.known(gpm, gpm, cp) && RelayService.known(cp, gpm, cp) && RelayService.known(1000, gpm, cp) && RelayService.known(0, gpm, cp));
 
+        RelayService.Refusals r = new RelayService.Refusals();
+        check("the first refused request is logged", "refused a request from uid 10070".equals(r.line("a request", 10070, 5)));
+        int lines = 0;
+        for (int i = 1; i <= 250; i++) {   // 50 apps asking for 100 s
+            lines += r.line("a request", 10071 + i % 50, 5 + i * 400) == null ? 0 : 1;
+        }
+        check("... then one a minute at most: " + lines, lines == 1);
+        check("... which says how many there were", "refused put from uid 10060 (and 100 more before it)".equals(r.line("put", 10060, 5 + 251 * 400 + 60000)));
+
         System.out.println("RelayTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

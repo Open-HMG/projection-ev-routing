@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  *                            Wireless CarPlay + Android Auto mod's library
  *                            patch hands over (without it there are none)
  *   onNavStatus(int)         gpm.navigation_status.status: AA NavigationState
- *   check()                  a setting changed
+ *   check()                  a setting changed (Google's app only: HmgApiEntry.sInGpm)
  *   stop()                   gpm.receiver.destroy and
  *                            gpm.receiver_service.disconnected (AA session end)
  *

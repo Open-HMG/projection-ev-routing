@@ -138,7 +138,7 @@ public final class RelayService {
             }
 
             @Override
-            public Map<String, String> settings() throws Exception {
+            public Map<String, String> settings() throws Exception {   // only what was saved: see Api.settings
                 org.json.JSONObject o = api.settings();
                 Map<String, String> m = new HashMap<String, String>();
                 for (java.util.Iterator<?> it = o.keys(); it.hasNext();) {
@@ -219,7 +219,7 @@ public final class RelayService {
         if (!known(uid, gpm, carplay)) {
             // refused before reading: a stranger can't hold the (one at a time) relay for the read timeout
             out.write(("err not allowed for uid " + uid + "\n").getBytes("UTF-8"));
-            log("refused a request from uid " + uid);
+            refused("a request", uid);
             return;
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
@@ -227,7 +227,7 @@ public final class RelayService {
         line = line == null ? "" : line.trim();
         if (!allowed(line, uid, gpm, carplay)) {
             out.write(("err not allowed for uid " + uid + "\n").getBytes("UTF-8"));
-            log("refused " + verb(line) + " from uid " + uid);
+            refused(verb(line), uid);
             return;
         }
         String answer = answer(state, loop, line, android.os.SystemClock.elapsedRealtime());
@@ -236,6 +236,40 @@ public final class RelayService {
         }
         out.write((answer + "\n").getBytes("UTF-8"));
         out.flush();
+    }
+
+    private static final Refusals REFUSALS = new Refusals();
+
+    private static void refused(String what, int uid) {
+        String line = REFUSALS.line(what, uid, android.os.SystemClock.elapsedRealtime());
+        if (line != null) {
+            log(line);
+        }
+    }
+
+    /**
+     * Refused requests in the log: a line a minute at most, with how many there were since the
+     * last one. The HMG-API app shows only the log's last 40 lines, and those are for the
+     * preconditioning. The accept loop's alone.
+     */
+    static final class Refusals {
+        static final long EVERY_MS = 60 * 1000L;
+        private boolean any;
+        private long at;
+        private int more;
+
+        /** the line for this one, or null when it isn't its turn */
+        String line(String what, int uid, long now) {
+            if (any && now - at < EVERY_MS) {
+                more++;
+                return null;
+            }
+            String l = "refused " + what + " from uid " + uid + (more == 0 ? "" : " (and " + more + " more before it)");
+            any = true;
+            at = now;
+            more = 0;
+            return l;
+        }
     }
 
     /** the request's first word */
