@@ -43,7 +43,7 @@ Confirm that ordinary CarPlay works before installing EV Routing.
 
 1. Download `egmp-carplay-ev-routing-v0.5.3.zip` from the v0.5.3 release.
 2. Copy the ZIP unchanged into `HMGAPI/updates/` on a USB stick. Do not unzip it.
-3. In HMG-API, select **Check USB updates**, install and enable E-GMP CarPlay EV Routing, then select **Apply changes**.
+3. In HMG-API, select **Check the USB stick** (HMG-API 1.x: **Check USB updates**), install and enable E-GMP CarPlay EV Routing, then select **Apply changes**.
 4. Remove the USB stick and fully reboot the head unit.
 5. Delete the existing car pairing from both the head unit and the iPhone, then pair again and allow CarPlay.
 6. On the iPhone, open Apple Maps, tap your profile picture, select **Vehicles**, and add or select the detected vehicle.

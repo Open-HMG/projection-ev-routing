@@ -18,7 +18,8 @@
                          the energy model's recipe for the same library build, since HMG-API
                          applies one recipe per library for a mod. No "requires", and so no
                          CarPlay half. Each conflicts with the other.
-                         It is for HMG-API 1.x units, which can't take the full build. On 2.0 the
+                         It is for HMG-API 1.x units (1.1.0 or newer: see standalone()), which
+                         can't take the full build. On 2.0 the
                          full build does all of this without the Wireless mod too, and "replaces"
                          this one: the catalogue offers it to this one's owners and swaps them. So
                          don't list a 0.9 standalone in HMG-API's catalogue (2.0 owners would be
@@ -62,8 +63,10 @@ def standalone(mod, settings):
     mod["description"] = ("Wired or the car's own wireless Android Auto. Google Maps EV routing: battery, "
                           "charge curves, EV plugs, DC preconditioning. Built for E-GMP; other EVs learn as they go.")
     mod.pop("requires", None)
-    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x
-    mod["hmgapi"] = ">=1.0.0"
+    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x.
+    # From 1.1.0 on: before it, every reading of the car took 3 s and came back as an error with
+    # the right values (HMG-API #145), so the relay service would never precondition
+    mod["hmgapi"] = ">=1.1.0"
     # the models it had (the first entry) only: the newer builds' products and firmware (the
     # rest) have maps on HMG-API 2.0 alone, and on 1.x it would install with its hooks off. On
     # 2.0 those cars take egmp-aa-ev, whose Wireless mod is optional (AwsomeFox on #60)

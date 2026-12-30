@@ -82,7 +82,7 @@
       "type": "number",
       "default": 50,
       "title": "Precondition for chargers faster than (kW)",
-      "description": "Maps' charging stops above this power count (0-400; 50 by default, so DC fast chargers only). Applies at once, to the current route too."
+      "description": "Maps' charging stops above this power count (0-400; 50 by default, so DC fast chargers only). Applies within about 10 seconds, to the current route too."
     },
     {
       "key": "precond_window_min",

@@ -219,6 +219,9 @@ check_mod() {
         for k in carplay_ev precond_carplay carplay_learned_consumption battery_capacity_wh_override; do
             has "standalone: no CarPlay setting $k" "none" "$(setting $k "$MOD")"
         done
+        # before 1.1.0 every reading of the car came back as an error (HMG-API #145): no preconditioning
+        has "standalone: HMG-API 1.1.0 or newer" ">=1.1.0" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hmgapi"])' "$MOD/mod.json")"
         hasnt "standalone: its settings don't speak of Apple Maps or an iPhone" "yes" \
             "$(grep -q 'Apple Maps\|iPhone\|CarPlay EV' "$MOD/settings.json" && echo yes || echo no)"
         hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \

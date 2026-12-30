@@ -24,7 +24,7 @@ while it runs and patches its library in memory.
 | CarPlay half (full build) | `carplay/src/java` in `hooks.jar`: `HmgApiEntry` hands `com.tcc.iap2server` to `org.egmp.carplay.ev.EvRouting` (with `carplay_ev` on). `files/libcarplayev.so` (its JNI bridge, built here with clang and ld.lld), `profiles/` and `patches.json`, put on the unit by model (`parts`). `"replaces"` (and `"conflicts"`) `egmp-carplay-ev-routing <1.0.0`, and `egmp-aa-ev-standalone <1.0.0`: HMG-API 2.0's catalogue swaps them for this mod. Its charging contract comes from the relay's `dc_curve` and `capacity_wh` ([carplay/docs/CONTRACTS.md](../carplay/docs/CONTRACTS.md)) |
 | `shared/src` | for the relay service: the line the phones' halves send it (`PrecondFacts`, in both jars), whose route counts (`PrecondHub`) and which cars may precondition (`PrecondCars`) |
 | `scripts/offload.sh` | service `offload` (root): copies EV logs to a USB drive with an `egmp-aa-ev-logs` folder, and carries the learned values' backup to it and back (`LearnedBackup.java` makes and checks it; [LOGGING](../docs/LOGGING.md#learned-values-backup)) |
-| `settings.json` | `energy_model`, `battery_curve`, `preconditioning`, `live_data`, `model_learning`, `ev_log` (all on), `ev_log_usb_only` (off: the EV log goes straight to a USB drive through the `offload` service, nothing to the head unit); Maps' arrival targets `arrival_charger_pct` and `arrival_dest_pct` (0: Maps' own; sent in sensor 26, applied at once while it is on); and the preconditioning thresholds `precond_min_kw` (50), `precond_window_min` (60), `precond_arrival_m` (200), `precond_max_starts` (3): `PrecondCore.Config`, applied at once. In the full build also the CarPlay half's `carplay_ev` (on), `precond_carplay` (`off`, `watch`, `on`; off), `carplay_learned_consumption` (on) and `battery_capacity_wh_override` (`auto`) |
+| `settings.json` | `energy_model`, `battery_curve`, `preconditioning`, `live_data`, `model_learning`, `ev_log` (all on), `ev_log_usb_only` (off: the EV log goes straight to a USB drive through the `offload` service, nothing to the head unit); Maps' arrival targets `arrival_charger_pct` and `arrival_dest_pct` (0: Maps' own; sent in sensor 26, applied at once while it is on); and the preconditioning thresholds `precond_min_kw` (50), `precond_window_min` (60), `precond_arrival_m` (200), `precond_max_starts` (3): `PrecondCore.Config`, applied within about 10 seconds. In the full build also the CarPlay half's `carplay_ev` (on), `precond_carplay` (`off`, `watch`, `on`; off), `carplay_learned_consumption` (on) and `battery_capacity_wh_override` (`auto`) |
 
 Hook points used (all in HMG-API 1.0.0, mapped on every HMG-API map: Ioniq 5 and EV6 in the US and Canada, Ioniq 5 US 260903, and the Ioniq 6 US 260903 map):
 `gpm.sensor_source.init` (change: sensor 23 when the library patch is in place, sensor
@@ -74,7 +74,7 @@ sh hmgapi-mod/build.sh ~/hmg-keys/egmp.key
 1. **Remove the NEMESIS build first** (NEMESIS Manager → `aa.ev.model` → uninstall,
    reboot), and HMG Leafia Plus: both replace the files HMG-API hooks, and two energy
    models would go to Maps.
-2. HMG-API 2.0 or newer (the standalone build: 1.0.0 or newer, for the models in its list;
+2. HMG-API 2.0 or newer (the standalone build: 1.1.0 or newer, for the models in its list;
    the newer builds, matched by product and firmware, take the full build on 2.0). For CarPlay EV routing,
    the **Wireless CarPlay + Android Auto** mod 2.2 or 3.0.0-beta.2, with its **Shared CarPlay
    identity** setting on (it needs a Wi-Fi chip), or **CarPlay Identity** (`carplay-identity`,
@@ -87,8 +87,8 @@ sh hmgapi-mod/build.sh ~/hmg-keys/egmp.key
    start three times). Making a Car Report runs the same check. Ioniq 6 support needs
    an HMG-API build containing the CEEV US 260903 map. No adb needed.
 4. Download `egmp-aa-ev-<version>.zip` from the repo's Releases (or build it, above), put
-   it in `HMGAPI/updates/` on a USB stick, then **Check USB updates** in the HMG-API app
-   (or install it over adb). Until the author key is on HMG-API's trusted list
+   it in `HMGAPI/updates/` on a USB stick, then **Check the USB stick** in the HMG-API app
+   (on HMG-API 1.x: **Check USB updates**), or install it over adb. Until the author key is on HMG-API's trusted list
    (`maps/authors.json`), HMG-API installs it with a warning.
 5. Preconditioning needs `conditioning` allowed for this mod: HMG-API 2.0 lists it with a
    switch in **Apply these changes?** (on to start with; later in **Mods**), 1.x asks on
