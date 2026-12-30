@@ -6,5 +6,6 @@ const unsigned jni_offsets[]={
  __builtin_offsetof(struct JNINativeInterface_,GetArrayLength),
  __builtin_offsetof(struct JNINativeInterface_,GetIntArrayRegion),
  __builtin_offsetof(struct JNINativeInterface_,GetByteArrayRegion),
- __builtin_offsetof(struct JNINativeInterface_,ExceptionCheck)
+ __builtin_offsetof(struct JNINativeInterface_,ExceptionCheck),
+ __builtin_offsetof(struct JNINativeInterface_,SetIntArrayRegion)
 };
