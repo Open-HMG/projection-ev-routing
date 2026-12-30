@@ -1,5 +1,6 @@
 package com.google.android.projection.protocol;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -7,13 +8,16 @@ import java.util.Random;
  * PrecondCore's surface for PrecondTest and PrecondConfigTest, with the whole way the car
  * has in between: AaFeed, the facts line, PrecondFacts.parse, PrecondHub, the core. run.sh
  * compiles copies of the two tests against it (their "new PrecondCore(" replaced), so the
- * rules they hold the core to hold through the relay too.
+ * rules they hold the core to hold through the relay too. They leave out what Maps sends
+ * after other stops when it's the same distance as before; AaFeed waits for that, so it is
+ * sent again here.
  */
 final class ReplayCore {
     private final PrecondCore core;
     private final PrecondHub hub;
     private AaFeed feed = new AaFeed(new Random(1));
     private int sessions = 1;
+    private List<NavProto.Remaining> distance = Collections.<NavProto.Remaining>emptyList();
     private PrecondCore.Switch on;
 
     ReplayCore(PrecondCore.Vehicle v, PrecondCore.Journal j, PrecondCore.Logger l) {
@@ -37,20 +41,26 @@ final class ReplayCore {
     void onNavStatus(int status, long t) {
         feed.onNavStatus(status, t);
         send(t);
+        if (!feed.guiding()) {
+            distance = Collections.<NavProto.Remaining>emptyList();
+        }
     }
 
     void onDestinations(List<NavProto.Destination> d, long t) {
         feed.onDestinations(d, t);
         send(t);
+        onRemaining(distance, t);
     }
 
     void onRemaining(List<NavProto.Remaining> r, long t) {
         feed.onRemaining(r, t);
         send(t);
+        distance = r.isEmpty() ? distance : r;
     }
 
     void stop(long t) {
         hub.bye("aa", feed.sid, t);
+        distance = Collections.<NavProto.Remaining>emptyList();
         feed = new AaFeed(new Random(++sessions));
     }
 

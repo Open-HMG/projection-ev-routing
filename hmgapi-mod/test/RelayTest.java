@@ -138,6 +138,13 @@ public final class RelayTest {
             check("what was told: heard, no file, gone after a restart", ask(b, "hear carplay").endsWith(" 1 2")
                     && !new java.io.File(dir, "state/carplay").exists()
                     && ask(new RelayService.State(new java.io.File(dir, "state")), "hear carplay").equals("ok -"));
+            java.io.File journal = new java.io.File(dir, "state/precond.journal");
+            for (String damaged : new String[] {"", "\0\0\0\0\0\0\0\0\n"}) {
+                java.io.FileOutputStream out = new java.io.FileOutputStream(journal);
+                out.write(damaged.getBytes("UTF-8"));
+                out.close();
+                check("a damaged journal: a request may be ours", "1".equals(RelayService.precondJournal(b).get()) && ask(b, "journal").equals("ok 1"));
+            }
             check("no temporary files left", !new java.io.File(dir, "state/road_scale.tmp").exists());
             ask(b, "forget road_scale");
             RelayService.precondJournal(b).put(null);

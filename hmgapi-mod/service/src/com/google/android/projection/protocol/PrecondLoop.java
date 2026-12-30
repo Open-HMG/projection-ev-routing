@@ -9,6 +9,7 @@ import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -22,10 +23,12 @@ import java.util.regex.Pattern;
  * what the journal says may be running (begin).
  *
  * The journal, one line written before the first command of a request goes out:
- *   &lt;1|0&gt; &lt;route&gt;[;&lt;route&gt;...]    route: &lt;1 aa|2 cp&gt; &lt;sid&gt; &lt;rt&gt;
- * 1: a request may be running, for the first route named. 0: none; the routes that had a
- * start. After a restart none of them gets another, as how many they had isn't known any
- * more. A plain "1" (0.9.0-beta.2) only cancels.
+ *   &lt;1|0&gt; &lt;route&gt;:&lt;starts|-&gt;:&lt;done|-&gt;[;...]    route: &lt;1 aa|2 cp&gt; &lt;sid&gt; &lt;rt&gt;
+ * 1: a request may be running, for the first route named. 0: none. The routes are the last
+ * ones that had a start, with how many and the key of the stop each is done with. After a
+ * restart they go on from there, but for the one that may have been running: how that went
+ * isn't known, so it gets no other start, and has "-" for its starts from then on. A plain
+ * "1" (0.9.0-beta.2) only cancels.
  */
 public final class PrecondLoop {
     /** HMG-API, as this service may use it (hmgapi.client.HmgApi) */
@@ -39,7 +42,7 @@ public final class PrecondLoop {
         Map<String, String> settings() throws Exception;
     }
 
-    /** where the journal line is kept; put(null) removes it */
+    /** where the journal line is kept; put(null) removes it. get(): null for none, "1" for one that's damaged */
     public interface Store {
         String get() throws Exception;
 
@@ -51,7 +54,7 @@ public final class PrecondLoop {
     /** a cancel the core gave up on (HMG-API didn't answer) is tried again after this */
     static final long RECOVER_MS = 60 * 1000L;
     static final int ROUTES_NAMED = 4;
-    private static final Pattern ROUTE = Pattern.compile("[12] [0-9]{1,20} [0-9]{1,10}");
+    private static final Pattern ROUTE = Pattern.compile("([12] [0-9]{1,20} [0-9]{1,10})(?::([0-9]{1,3}|-):([0-9]{1,10}|-))?");
     private static final Pattern BYE = Pattern.compile("bye (aa|cp) ([0-9]{1,20})");
 
     /** a line from a phone's half; facts null: bye */
@@ -79,6 +82,7 @@ public final class PrecondLoop {
     private final boolean egmp;
     private final PrecondCore core;
     private final PrecondHub hub;
+    private final RelayVehicle.Owned owned;
     private final Runnable exit;
 
     // the queue, and what answer() reads
@@ -95,21 +99,24 @@ public final class PrecondLoop {
     private final Map<String, String> lastRoute = new HashMap<String, String>();
     private final List<String> started = new ArrayList<String>();   // the last one first
     private boolean journalHeld;
+    /** it couldn't be read: what the routes have used up isn't known, so no start until the next restart */
+    private boolean journalLost;
     private long recoverAt;
     private long nextTick;
     private boolean ticking;
 
     /**
-     * mod: this mod's id as HMG-API names a holder; product: ro.build.product; owned: the
+     * mod: this mod's id as HMG-API names a holder; product: ro.build.product; ownedFile: the
      * file that says a request may be ours; exit: ends the service.
      */
-    public PrecondLoop(Api api, Store store, File owned, String mod, String product, final PrecondCore.Logger log, Runnable exit) {
+    public PrecondLoop(Api api, Store store, File ownedFile, String mod, String product, final PrecondCore.Logger log, Runnable exit) {
         this.api = api;
         this.store = store;
         this.log = log;
         this.exit = exit;
         egmp = PrecondCars.egmp(product);
-        core = new PrecondCore(new RelayVehicle(api, mod, new RelayVehicle.Owned(owned, log), new RelayVehicle.Permission() {
+        owned = new RelayVehicle.Owned(ownedFile, log);
+        core = new PrecondCore(new RelayVehicle(api, mod, owned, new RelayVehicle.Permission() {
             @Override
             public boolean mayStart() {
                 return settings != null && starts(hub.owner()) && !hub.isBlocked(hub.route());
@@ -138,7 +145,7 @@ public final class PrecondLoop {
             return status + " 0";
         }
         if (line.startsWith("bye ") || "bye".equals(line)) {
-            java.util.regex.Matcher m = BYE.matcher(line);
+            Matcher m = BYE.matcher(line);
             if (!m.matches()) {
                 return "err bad bye";
             }
@@ -229,15 +236,22 @@ public final class PrecondLoop {
 
     /** Service start: what an earlier process may have left running is cancelled, never started. */
     void begin(long now) {
-        readSettings(now);
         try {
-            for (String r : routes(store.get())) {
-                hub.block(r);
-                started.add(r);
+            String line = store.get();
+            boolean running = mayRun(line);
+            for (Past p : routes(line)) {
+                if (p.starts < 0 || running && started.isEmpty()) {
+                    hub.block(p.route);
+                } else {
+                    core.restore(p.route, p.starts, p.done);
+                }
+                started.add(p.route);
             }
         } catch (Exception e) {
-            log.log("journal: " + e);   // recover() reads it too, and turns starts off
+            journalLost = true;
+            log.log("journal unreadable, no automatic start: " + e);
         }
+        readSettings(now);
         recoverAt = now;
         core.recover(now);
         publish();
@@ -326,7 +340,7 @@ public final class PrecondLoop {
                 log.log("settings not readable" + (settings == null ? ", no automatic start until they are: " : ", the last ones stay: ") + e);
             }
         }
-        hub.setHold(settings == null ? "settings_unreadable" : "");
+        hub.setHold(journalLost ? "journal" : settings == null ? "settings_unreadable" : "");
     }
 
     /** the thresholds (defaults where unset; PrecondCore clamps) */
@@ -363,17 +377,44 @@ public final class PrecondLoop {
 
     // ---- journal ---------------------------------------------------------------------------
 
+    /** a route a journal line names */
+    static final class Past {
+        final String route;
+        /** -1: not known */
+        final int starts;
+        /** the stop it is done with (PrecondCore.finishedStop), null none */
+        final Integer done;
+
+        Past(String route, int starts, Integer done) {
+            this.route = route;
+            this.starts = starts;
+            this.done = done;
+        }
+    }
+
     /** the routes a journal line names; none in a plain "1" */
-    static List<String> routes(String line) {
-        List<String> out = new ArrayList<String>();
+    static List<Past> routes(String line) {
+        List<Past> out = new ArrayList<Past>();
         if (line != null && line.length() > 2) {
             for (String r : line.substring(2).split(";")) {
-                if (ROUTE.matcher(r).matches()) {
-                    out.add(r);
+                Matcher m = ROUTE.matcher(r);
+                if (m.matches()) {
+                    boolean known = m.group(2) != null && !"-".equals(m.group(2));
+                    out.add(new Past(m.group(1), known ? Integer.parseInt(m.group(2)) : -1,
+                            !known || "-".equals(m.group(3)) ? null : Integer.valueOf((int) Long.parseLong(m.group(3)))));
                 }
             }
         }
         return out;
+    }
+
+    /** as routes() reads it */
+    private String past(String route) {
+        if (hub.isBlocked(route)) {
+            return route + ":-:-";
+        }
+        Integer done = core.finishedStop(route);
+        return route + ":" + core.startsUsed(route) + ":" + (done == null ? "-" : String.valueOf(done & 0xffffffffL));
     }
 
     /** Does this journal line say a request may be running? */
@@ -381,10 +422,22 @@ public final class PrecondLoop {
         return line != null && !line.startsWith("0");
     }
 
+    /**
+     * By the journal, or by the vehicle's own record, should the journal be lost: a stop goes
+     * out only if HMG-API names this mod as the holder, so asking once too often is safe.
+     */
+    private boolean mayRun(String line) {
+        return held(line) || owned.owned;
+    }
+
     private final class RouteJournal implements PrecondCore.Journal {
         @Override
-        public boolean pending() throws Exception {
-            journalHeld = held(store.get());
+        public boolean pending() {
+            try {
+                journalHeld = mayRun(store.get());
+            } catch (Exception e) {
+                journalHeld = true;   // begin() has seen to the starts
+            }
             return journalHeld;
         }
 
@@ -400,12 +453,12 @@ public final class PrecondLoop {
                 while (started.size() > ROUTES_NAMED) {
                     started.remove(started.size() - 1);
                 }
-            } else if (core.startsUsed() == 0 && !hub.isBlocked(route)) {
+            } else if (core.startsUsed(route) == 0 && !hub.isBlocked(route)) {
                 started.remove(route);   // refused: it hasn't had one
             }
             StringBuilder b = new StringBuilder();
             for (String r : started) {
-                b.append(b.length() == 0 ? "" : ";").append(r);
+                b.append(b.length() == 0 ? "" : ";").append(past(r));
             }
             store.put(owned ? "1 " + b : b.length() == 0 ? null : "0 " + b);
             journalHeld = owned;

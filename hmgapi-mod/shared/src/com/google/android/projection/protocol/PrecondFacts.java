@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
  *     rt     the route's number in the session, one more each time guidance begins
  *     guide  0 ended, 1 active, 2 rerouting, locating or a state we don't know
  *     t      elapsedRealtime of the phone's last real update while active
- *     stops  "-", or up to 12 of &lt;station 0|1&gt;:&lt;kW|-&gt;:&lt;departWh|-&gt;:&lt;chargeS|-&gt;:&lt;key hex&gt;
- *     rems   "-", or up to 12 of &lt;m|-&gt;:&lt;s|-&gt;, in the same order
+ *     stops  "-" (none named), or up to 12 of &lt;station 0|1&gt;:&lt;kW|-&gt;:&lt;departWh|-&gt;:&lt;chargeS|-&gt;:&lt;key hex&gt;
+ *     rems   "-" (not known), or up to 12 of &lt;m|-&gt;:&lt;s|-&gt;, in the same order
  *
  * key tells one stop from the next (a hash of Maps' address, the iPhone half's stop count);
  * it and sid are never logged. Pure Java.

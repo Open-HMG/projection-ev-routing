@@ -153,7 +153,9 @@ public final class RelayService {
         return new PrecondLoop.Store() {
             @Override
             public String get() throws Exception {
-                return state.get(State.JOURNAL);
+                String line = state.get(State.JOURNAL);
+                // damaged: what it said isn't known, so a request may be running
+                return line == null && state.has(State.JOURNAL) ? "1" : line;
             }
 
             @Override
@@ -319,6 +321,11 @@ public final class RelayService {
             }
         }
 
+        /** is there anything under key, a value or not? */
+        synchronized boolean has(String key) {
+            return dir == null ? mem.containsKey(key) : new java.io.File(dir, key).exists();
+        }
+
         synchronized void put(String key, String value) throws java.io.IOException {
             if (dir == null) {
                 mem.put(key, value);
@@ -383,10 +390,10 @@ public final class RelayService {
     }
 
     /** get, put, forget, journal, tell and hear (State): the answer, or null for any other request */
-    static String stateAnswer(State state, String line, String[] w, long now) throws java.io.IOException {
+    static String stateAnswer(State state, String line, String[] w, long now) throws Exception {
         String v = w[0];
         if ("journal".equals(v)) {
-            return w.length == 1 ? (PrecondLoop.held(state.get(State.JOURNAL)) ? "ok 1" : "ok 0")
+            return w.length == 1 ? (PrecondLoop.held(precondJournal(state).get()) ? "ok 1" : "ok 0")
                     : "err the journal is only read";
         }
         if ("tell".equals(v) || "hear".equals(v)) {

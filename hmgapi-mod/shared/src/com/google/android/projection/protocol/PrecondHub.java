@@ -242,7 +242,15 @@ final class PrecondHub {
         core.onRoute(owner.route(), now);
         core.setHold(holdFor(owner, now));
         core.onNavStatus(f.guide == PrecondFacts.REROUTING ? 3 : 1, now);
-        core.onDestinations(f.stops, now);
+        // the line is the whole picture: "-" is no stop and no distance, not "as before"
+        if (f.rems.isEmpty()) {
+            core.noDistances();   // before the stops: the old ones aren't theirs
+        }
+        if (f.stops.isEmpty()) {
+            core.noStops(now);
+        } else {
+            core.onDestinations(f.stops, now);
+        }
         core.onRemaining(f.rems, now);
     }
 

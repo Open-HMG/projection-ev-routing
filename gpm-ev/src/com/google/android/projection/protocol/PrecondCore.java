@@ -367,9 +367,19 @@ public final class PrecondCore {
         return owned || cancelling;
     }
 
-    /** starts sent on the current route */
-    int startsUsed() {
-        return startsThisRoute;
+    /** starts sent on that route (onRoute's name), as far as it's still kept */
+    int startsUsed(String id) {
+        Used u = used.get(id);
+        return id.equals(route) ? startsThisRoute : u == null ? 0 : u.starts;
+    }
+
+    /** the stop that route is done with, as restore() takes it; null none */
+    Integer finishedStop(String id) {
+        Used u = used.get(id);
+        if (id.equals(route)) {
+            return latched ? Integer.valueOf(latchedId) : null;
+        }
+        return u != null && u.latched ? Integer.valueOf(u.latchedId) : null;
     }
 
     // ---- inputs (handler thread) ----------------------------------------------
@@ -404,6 +414,15 @@ public final class PrecondCore {
         latchedId = u.latchedId;
         settingNoticeShown = u.noticed;
         refused = null;
+    }
+
+    /** What a route had used up before the process started, for onRoute: finishedStop null none. */
+    void restore(String id, int starts, Integer finishedStop) {
+        Used u = new Used();
+        u.starts = starts;
+        u.latched = finishedStop != null;
+        u.latchedId = u.latched ? finishedStop.intValue() : 0;
+        used.put(id, u);
     }
 
     /**
@@ -493,6 +512,21 @@ public final class PrecondCore {
                 cancelAndLatch("arrived", now);
             }
         }
+        publish();
+    }
+
+    /** The route names no stop now, unlike onDestinations' empty list, which is no news. */
+    void noStops(long now) {
+        dests = Collections.<NavProto.Destination>emptyList();
+        rem = Collections.<NavProto.Remaining>emptyList();
+        lastDestSummary = "";
+        pickTarget(now);
+        publish();
+    }
+
+    /** The distances aren't known now, unlike onRemaining's empty list: no start until they are. */
+    void noDistances() {
+        rem = Collections.<NavProto.Remaining>emptyList();
         publish();
     }
 

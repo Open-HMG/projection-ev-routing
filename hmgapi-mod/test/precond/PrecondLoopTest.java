@@ -30,7 +30,7 @@ public final class PrecondLoopTest {
     }
 
     /** HMG-API: answers what it's told to, in turn, and "ok ..." after that */
-    static final class Api implements PrecondLoop.Api {
+    static class Api implements PrecondLoop.Api {
         final List<String> asked = Collections.synchronizedList(new ArrayList<String>());
         final Map<String, String> settings = new HashMap<String, String>();
         String status = "ok off", answer = "ok";
@@ -157,6 +157,15 @@ public final class PrecondLoopTest {
         }
         check("twelve stops fit in a line: " + big.line().length(), PrecondFacts.parse(big.line()).stops.size() == 12);
 
+        AaFeed trip = new AaFeed(new Random(4));
+        List<NavProto.Destination> long14 = new ArrayList<NavProto.Destination>();
+        for (int i = 0; i < 14; i++) {
+            long14.add(new NavProto.Destination(i, true, -1, -1, 150, 0x1000 + i));
+        }
+        trip.onNavStatus(1, 5);
+        trip.onDestinations(long14, 5);
+        check("a trip with more stops than that: the first twelve", PrecondFacts.parse(trip.line()).stops.size() == 12);
+
         AaFeed a = new AaFeed(new Random(5)), b = new AaFeed(new Random(6));
         List<NavProto.Destination> one = Collections.singletonList(new NavProto.Destination(0, true, -1, -1, 150, 0x1234));
         for (AaFeed x : new AaFeed[] {a, b}) {
@@ -206,8 +215,51 @@ public final class PrecondLoopTest {
                 && l.answer("bye", 0).equals("err bad bye") && l.queued() == PrecondLoop.QUEUE_MAX);
         check("others are for the service", l.answer("ping", 0) == null && l.answer("factsheet", 0) == null && l.answer("start 30 20", 0) == null);
         check("held", PrecondLoop.held("1") && PrecondLoop.held("1 1 5 2") && !PrecondLoop.held("0 1 5 2") && !PrecondLoop.held(null));
-        check("the routes a journal names", PrecondLoop.routes("1 1 5 2;2 99 1").toString().equals("[1 5 2, 2 99 1]")
-                && PrecondLoop.routes("1").isEmpty() && PrecondLoop.routes("1 x;3 5 1").isEmpty() && PrecondLoop.routes(null).isEmpty());
+        List<PrecondLoop.Past> r = PrecondLoop.routes("1 1 5 2:2:4294967295;2 99 1:-:-;1 5 1:3:-;1 5 9");
+        check("the routes a journal names", r.size() == 4 && r.get(0).route.equals("1 5 2") && r.get(0).starts == 2 && r.get(0).done == -1
+                && r.get(1).route.equals("2 99 1") && r.get(1).starts == -1 && r.get(1).done == null
+                && r.get(2).starts == 3 && r.get(2).done == null && r.get(3).route.equals("1 5 9") && r.get(3).starts == -1
+                && PrecondLoop.routes("1").isEmpty() && PrecondLoop.routes("1 x;3 5 1:1:-;1 5 1:1:").isEmpty() && PrecondLoop.routes(null).isEmpty());
+
+        // Google's app says goodbye, and the iPhone's half talks on while HMG-API is slow
+        api = new Api();
+        l = loop(api, new Mem(), null);
+        l.begin(0);
+        l.answer(facts(1, 1, 1), 0);
+        l.step(0);
+        l.step(5000);
+        api.drain();
+        api.status = "ok waiting (egmp-aa-ev)";
+        l.answer("bye aa 5", 5000);
+        for (int i = 1; i <= 100; i++) {
+            l.answer("facts 1 cp 9 " + i + " 1 1 1000 0:-:-:-:7 9000:500", 5000);
+        }
+        l.step(5000);
+        check("a full queue drops repeats, not a goodbye: " + api.asked, api.drain().equals("status | stop")
+                && l.answer("precond", 5000).startsWith("ok 1 cp "));
+    }
+
+    /** who is told that the car's own setting is off */
+    static void testNotice() {
+        Api api = new Api() {
+            @Override
+            public Map<String, String> vehicle(String... names) throws Exception {
+                Map<String, String> m = super.vehicle(names);
+                m.put("hv.conditioning", "1");
+                return m;
+            }
+        };
+        PrecondLoop l = loop(api, new Mem(), null);
+        l.begin(0);
+        String cp = "facts 1 cp 9 %d 1 1 1000 0:-:-:-:7 9000:500";
+        l.answer(facts(1, 1, 1), 0);
+        l.answer(String.format(cp, 1), 0);
+        l.step(0);
+        l.step(5000);
+        check("the notice isn't for the other phone, nor for who only asks", l.answer(String.format(cp, 2), 5000).endsWith(" 0")
+                && l.answer("precond", 5000).endsWith(" 0"));
+        check("... but for the one whose route it is, once", l.answer(facts(2, 1, 1), 5000).endsWith(" 1")
+                && l.answer(facts(3, 1, 1), 5000).endsWith(" 0"));
     }
 
     static void testThread() throws Exception {
@@ -375,6 +427,7 @@ public final class PrecondLoopTest {
     public static void main(String[] a) throws Exception {
         testFacts();
         testQueue();
+        testNotice();
         testThread();
         testVehicle();
         System.out.println("PrecondLoopTest: " + passed + " passed, " + failed + " failed");

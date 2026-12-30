@@ -189,7 +189,12 @@ final class RelayVehicle implements PrecondCore.Vehicle {
                 throw new PrecondCore.Lost(e.getMessage());
             }
             if ("refused_permission".equals(refusal(e.getMessage()))) {
-                stop();   // the owner took the permission back: HMG-API leaves the request running
+                try {
+                    stop();   // the owner took the permission back: HMG-API leaves the request running
+                } catch (Exception failed) {
+                    started = true;   // it still runs: the core's next values come here again
+                    throw failed;
+                }
                 throw new PrecondCore.Lost(e.getMessage());
             }
             throw e;

@@ -15,7 +15,8 @@ import hmgapi.vehicle.SimCar;
  * and random drives with two phones, crashes, a silent HMG-API and other mods.
  *
  * What must never be seen (World.look): a request of ours held without a journal, or 40 s
- * after both phones' apps went silent; more starts on a route than the setting allows;
+ * after both phones' apps went silent; one held for another route or stop than the phone is
+ * on now; more starts on a route than the setting allows;
  * somebody else's request stopped; "warm" or a manual "start"; a stop's key or a session's
  * id in the log.
  *
@@ -112,10 +113,13 @@ public final class PrecondSim {
         Phone aa = new Phone("aa", 1), cp = new Phone("cp", 2);
         boolean aaUp = true, cpUp = true;
         // faults
-        boolean hmgUp = true, loseAnswer, settingsFail, diskFail;
+        boolean hmgUp = true, loseAnswer, settingsFail, diskFail, diskUnreadable;
+        int loseStops;
         int crashAt = -1, points;   // the crashAt-th write or command, counted before and after each
         // for look()
         long aaSeen = now, cpSeen = now, hmgSince = now;
+        /** the routes the phones are on, by what they last said, and may be started for */
+        String aaOn = "", cpOn = "";
         String wrong = "";
 
         World(boolean carplay) throws Exception {
@@ -190,7 +194,7 @@ public final class PrecondSim {
                 wrong = "asked for " + a;
             }
             point();
-            if (!hmgUp) {
+            if (!hmgUp || args[0].equals("stop") && loseStops-- > 0) {
                 throw new Exception("HMG-API isn't running (hmgapid)");
             }
             String before = car.holder();
@@ -202,7 +206,7 @@ public final class PrecondSim {
                 answer = car.command(MOD, args);
             } finally {
                 if (args[0].equals("auto-start") && !MOD.equals(before) && MOD.equals(car.holder())) {
-                    String route = disk == null || !disk.startsWith("1 ") ? "" : disk.substring(2).split(";")[0];
+                    String route = heldRoute();
                     Integer n = starts.get(route);
                     starts.put(route, n == null ? 1 : n + 1);
                 }
@@ -234,8 +238,16 @@ public final class PrecondSim {
         // ---- the disk
 
         @Override
-        public String get() {
+        public String get() throws Exception {
+            if (diskUnreadable) {
+                throw new java.io.IOException("can't read precond.journal");
+            }
             return disk;
+        }
+
+        /** the route the journal says a request may be running for */
+        String heldRoute() {
+            return disk == null || !disk.startsWith("1 ") ? "" : disk.substring(2).split("[:;]")[0];
         }
 
         @Override
@@ -258,12 +270,25 @@ public final class PrecondSim {
 
         /** its half's heartbeat: the same again */
         void beat(Phone p) {
-            guarded(p.line());
+            boolean charger = p.guide != 0 && !p.stops.isEmpty() && p.stops.get(0).maxPowerKw > 50;
+            String on = charger ? (p == aa ? "1 " : "2 ") + p.sid + " " + p.rt : "";
             if (p == aa) {
                 aaSeen = now;
+                aaOn = on;
             } else {
                 cpSeen = now;
+                cpOn = on;
             }
+            guarded(p.line());
+        }
+
+        void bye(Phone p) {
+            if (p == aa) {
+                aaOn = "";
+            } else {
+                cpOn = "";
+            }
+            guarded("bye " + p.src + " " + p.sid);
         }
 
         /** n times 5 s */
@@ -301,6 +326,10 @@ public final class PrecondSim {
             }
             if (mine && now - aaSeen > 40000 && now - cpSeen > 40000 && now - hmgSince > 75000) {
                 wrong = "held with both phones' apps silent for " + (now - Math.max(aaSeen, cpSeen)) / 1000 + " s";
+            }
+            String route = heldRoute();
+            if (mine && !route.equals(aaOn) && !route.equals(cpOn) && now - hmgSince > 75000) {
+                wrong = "held for a route or a stop no phone is on: " + disk;
             }
             int max = Integer.parseInt(settings.get("precond_max_starts"));
             for (Map.Entry<String, Integer> e : starts.entrySet()) {
@@ -416,6 +445,143 @@ public final class PrecondSim {
         w.run(4);
         check("... and no route barred", w.sent().equals("START 30/25"));
         w.good("beta 2's journal");
+
+        // nothing running: the route goes on with what it had used up
+        w = new World(phone("aa"));
+        w.run(1);
+        w.send(w.aa.at(150, 20));
+        w.run(3);
+        w.sent();
+        w.boot();
+        w.send(w.aa.at(9000, 600));
+        w.run(4);
+        check("restarted after the first charger: still done with it: " + w.disk, w.sent().isEmpty() && w.status(3).equals("6"));
+        w.send(w.aa.stop(350, "Second").at(50000, 2400));
+        w.run(2);
+        check("... the second one starts", w.sent().equals("START 50/40"));
+        for (int i = 3; i < 6; i++) {
+            w.send(w.aa.at(150, 20));
+            w.run(3);
+            w.boot();
+            w.send(w.aa.stop(350, "No. " + i).at(50000, 2400));
+            w.run(2);
+        }
+        check("... and three are three, restarts or not", w.sent().equals("STOP START 50/40 STOP") && w.status(4).equals("start_limit"));
+        w.good("restarted while idle");
+
+        // the journal is lost or damaged, but the vehicle's own record says ours
+        for (String left : new String[] {null, "0 1 700000000000000007 1:1:-"}) {
+            w = new World(phone("aa"));
+            w.run(1);
+            w.sent();
+            w.disk = left;
+            w.boot();
+            check("the journal says " + left + ", conditioning.owned ours: stopped", w.sent().equals("STOP") && w.car.holder() == null);
+            w.run(4);
+            String s = w.sent();
+            check("... and " + s + w.status(4), left == null ? s.equals("START 30/25")   // no route named, none barred
+                    : s.isEmpty() && w.status(4).equals("restarted"));
+        }
+        w = new World(phone("aa"));
+        w.run(1);
+        w.sent();
+        w.diskUnreadable = true;
+        w.boot();
+        check("a journal that can't be read: stopped", w.sent().equals("STOP") && w.car.holder() == null);
+        w.run(20);
+        check("... and nothing started: " + w.status(4), w.sent().isEmpty() && w.status(4).equals("journal"));
+        w = new World(true);
+        w.other("start");
+        w.sent();
+        w.diskUnreadable = true;
+        w.boot();
+        w.run(20);
+        check("... nor somebody else's stopped", w.sent().isEmpty() && OTHER.equals(w.car.holder()));
+        w.good("lost journals");
+    }
+
+    /** what a line may and may not change */
+    static void lines() throws Exception {
+        for (String src : new String[] {"aa", "cp"}) {
+            Phone p = phone(src);
+            World w = new World(p);
+            w.run(1);
+            w.sent();
+            w.send(p.go().stop(0, "home"));   // the old route's end wasn't seen
+            check(src + ": another route: the last one's request ends", w.sent().equals("STOP"));
+            w.run(3);
+            w.send(p.stop(150, "Second"));
+            w.run(2);
+            check(src + ": ... and its own charger starts", w.sent().equals("START 30/25"));
+            w.send(p.go());
+            w.run(3);
+            check(src + ": ... the same charger on the next one: anew", w.sent().equals("STOP START 30/25"));
+
+            String late = p.line();
+            w.send(p);
+            w.guarded(late.replace(" " + p.rt + " 1 ", " " + p.rt + " 0 "));
+            w.run(1);
+            check(src + ": a line that comes late changes nothing", w.sent().isEmpty() && MOD.equals(w.car.holder()));
+            w.guarded("bye " + src + " 5");
+            w.run(1);
+            check(src + ": nor a goodbye from another session", w.sent().isEmpty() && MOD.equals(w.car.holder()));
+
+            w.send(p.at(-1, -1));
+            w.asked.clear();
+            w.run(5);
+            check(src + ": the distance isn't known: held, and not sent as 0: " + w.asked, w.asked.isEmpty() && MOD.equals(w.car.holder()));
+            w.send(p.at(28000, 1400));
+            w.asked.clear();
+            p.rems.clear();
+            w.send(p);
+            w.run(5);
+            check(src + ": ... nor with none named: " + w.asked, w.asked.isEmpty() && MOD.equals(w.car.holder()) && w.status(6).equals("-"));
+            p.stops.clear();
+            w.send(p);
+            check(src + ": no stop named: stopped", w.sent().equals("STOP") && w.status(9).equals("-"));
+            w.run(20);
+            check(src + ": ... and none started", w.sent().isEmpty() && w.status(3).equals("1"));
+            w.send(p.stop(150, "Third"));
+            w.run(2);
+            check(src + ": a stop without a distance waits", w.sent().isEmpty() && w.status(4).equals("no_distance"));
+            w.good(src + " lines");
+
+            p = phone(src);
+            w = new World(p);
+            w.car.ready = 0;
+            w.run(2);
+            p.end();
+            p.guide = 1;
+            w.send(p);
+            w.car.ready = 1;
+            w.run(3);
+            check(src + ": waiting for READY, then no stop named: no start", w.sent().isEmpty());
+
+            p = phone(src);
+            w = new World(p);
+            w.run(1);
+            w.send(p.at(150, 20));
+            w.run(3);
+            w.sent();
+            w.aaUp = w.cpUp = false;
+            w.run(8);
+            w.aaUp = w.cpUp = true;
+            w.send(p.at(9000, 600));
+            w.run(4);
+            check(src + ": silent, and back: still done with that stop", w.sent().isEmpty() && w.status(3).equals("6"));
+            w.good(src + " finished stop");
+        }
+
+        // both guide, and the one that had it begins another route: it's the one that began last
+        World w = new World(phone("cp").stop(0, "home"));
+        w.aa = new Phone("aa", 9).go().stop(0, "work").at(20000, 900);
+        w.send(w.aa);
+        w.run(1);
+        check("(the iPhone has it)", w.status(2).equals("cp"));
+        w.send(w.cp.go());
+        w.run(1);
+        check("both guide, nobody has it: the iPhone, which began last", w.status(2).equals("cp"));
+        w.good("began last");
     }
 
     static void twoPhones() throws Exception {
@@ -437,10 +603,11 @@ public final class PrecondSim {
         w.send(w.cp);
         w.run(4);
         check("held for one, the other begins: kept", w.sent().isEmpty());
-        w.guarded("bye aa " + w.aa.sid);
+        w.bye(w.aa);
         w.aaUp = false;
         w.run(3);
         check("handed over: stopped, then a new start", w.sent().equals("STOP START 20/15"));
+        check("... and the journal knows both routes: " + w.disk, PrecondLoop.routes(w.disk).size() == 2 && PrecondLoop.routes(w.disk).get(1).starts == 1);
         w.good("handover");
 
         // both guide while nobody has it (the relay just came up): the one that began last
@@ -483,7 +650,7 @@ public final class PrecondSim {
         w.send(w.cp.at(100, 10));
         w.cp.end();
         w.send(w.cp);
-        w.guarded("bye cp " + w.cp.sid);
+        w.bye(w.cp);
         w.run(3);
         check("watch: nothing asked of HMG-API: " + w.asked, w.asked.isEmpty() && w.disk == null);
         w.good("watch");
@@ -508,6 +675,11 @@ public final class PrecondSim {
         w.settings.put("precond_min_kw", "200");
         w.run(3);
         check("a threshold changed: the current route too", w.sent().equals("STOP"));
+        w.settings.put("precond_min_kw", "50");
+        w.settings.put("preconditioning", "false");
+        w.send(w.cp.go());
+        w.run(1);
+        check("a new route goes by the settings as they are now", w.sent().isEmpty() && w.status(3).equals("0"));
         w.good("settings");
     }
 
@@ -526,7 +698,7 @@ public final class PrecondSim {
         w.run(4);
         check("cp: ... over 10 min: stopped, heartbeats or not", w.sent().equals("STOP"));
         w.run(20);
-        check("cp: ... and not started on old news", w.sent().isEmpty());
+        check("cp: ... and not started on old news, nor shown", w.sent().isEmpty() && w.status(2).equals("-"));
         w.send(w.cp);
         w.run(3);
         check("cp: ... news starts it", w.sent().equals("START 30/25"));
@@ -570,6 +742,13 @@ public final class PrecondSim {
         w.run(60);
         check("... cooled: starts", w.sent().equals("START 30/25"));
         w.good("warm");
+        w = new World(phone("aa"));
+        w.car.pack = 25;
+        w.run(2);
+        w.car.pack = 5;
+        w.send(w.aa.go());
+        w.run(1);
+        check("a refusal is for its route: the next one is tried at once", w.sent().equals("START 30/25"));
 
         w = new World(phone("aa"));
         w.run(1);
@@ -608,8 +787,11 @@ public final class PrecondSim {
             w.run(60);
             check("... allowed: starts", w.sent().equals("START 30/25"));
             w.car.permission = "no";
+            w.loseStops = 2;
+            w.run(2);
+            check("... taken back, and HMG-API silent for the stop: still on", w.sent().isEmpty() && MOD.equals(w.car.holder()));
             w.run(1);
-            check("... taken back: stopped", w.sent().equals("STOP") && w.car.holder() == null);
+            check("... stopped as soon as it answers", w.sent().equals("STOP") && w.car.holder() == null);
             w.good("permission");
         }
 
@@ -750,8 +932,11 @@ public final class PrecondSim {
             }
             Phone p = r.nextBoolean() ? w.aa : w.cp;
             switch (r.nextInt(26)) {
-                case 0: case 1: if (p.guide == 0) p.go(); break;
-                case 2: p.end(); break;
+                case 0: case 1: if (p.guide == 0 || r.nextInt(4) == 0) p.go(); break;   // the other: the end wasn't seen
+                case 2:
+                    p.end();
+                    if (p.rt > 0 && r.nextInt(4) == 0) p.guide = 1;   // the route is there, and names no stop
+                    break;
                 case 3: if (p.guide != 0) p.guide = 2; break;
                 case 4: if (p.guide != 0) p.guide = 1; break;
                 case 5: case 6: case 7: p.stop(new int[] {0, 7, 50, 51, 150, 350, 350, 250}[r.nextInt(8)], "n" + r.nextInt(3)); break;
@@ -770,7 +955,7 @@ public final class PrecondSim {
                 case 19: w.car.newDrive(); break;
                 case 20: w.car.pack = r.nextInt(25); break;
                 case 21:
-                    w.guarded("bye " + p.src + " " + p.sid);
+                    w.bye(p);
                     if (p == w.aa) {
                         w.aa = new Phone("aa", 1000000L * seed + ++sessions);
                     } else {
@@ -812,6 +997,7 @@ public final class PrecondSim {
         bothPhones("aa");
         bothPhones("cp");
         restarts();
+        lines();
         twoPhones();
         watchOnly();
         dataAge();
