@@ -135,7 +135,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `nav_rem_m`, `nav_rem_s` | number | navigation distance (m) and time (s) remaining |
 | `nav_charger` | 0/1 | the stop being tracked (the next stop) is a charging stop |
 | `nav_charger_kw` | number | that stop's charger power, kW |
-| `precond_state` | int | battery preconditioning state: `PrecondCore` 0 OFF … 8 ERROR ([PRECONDITIONING.md](PRECONDITIONING.md)) |
+| `precond_state` | int | battery preconditioning state: `PrecondCore` 0 OFF (the mod's preconditioning setting is off, or the EV isn't an E-GMP; the route is still read for learning) … 8 ERROR ([PRECONDITIONING.md](PRECONDITIONING.md)) |
 
 ### v2 columns
 

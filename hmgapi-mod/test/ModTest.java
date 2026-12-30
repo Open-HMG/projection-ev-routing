@@ -413,12 +413,56 @@ public final class ModTest {
         reply.recycle();
     }
 
+    /** the mod's settings as HMG-API hands them over; made without android.jar's constructor, which only throws */
+    static final class Settings extends org.json.JSONObject {
+        java.util.Map<String, Object> m;
+
+        @Override
+        public Object opt(String key) {
+            return m.get(key);
+        }
+    }
+
+    static void settings(Object... kv) throws Exception {
+        java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        Settings s = (Settings) ((sun.misc.Unsafe) f.get(null)).allocateInstance(Settings.class);
+        s.m = new java.util.HashMap<String, Object>();
+        for (int i = 0; i < kv.length; i += 2) {
+            s.m.put((String) kv[i], kv[i + 1]);
+        }
+        java.lang.reflect.Constructor<?> c = hmgapi.hook.ModContext.class.getDeclaredConstructor(
+                String.class, String.class, java.io.File.class, org.json.JSONObject.class);
+        c.setAccessible(true);
+        Object m = c.newInstance("egmp-aa-ev", "0", new java.io.File("."), s);
+        java.lang.reflect.Field on = hmgapi.hook.ModContext.class.getDeclaredField("enabled");
+        on.setAccessible(true);
+        on.set(m, true);
+        HmgApiEntry.sMod = (hmgapi.hook.ModContext) m;
+    }
+
+    /** Maps' route data is read for learning too, not only for preconditioning */
+    static void testRouteData() throws Exception {
+        try {
+            settings("preconditioning", false, "model_learning", true);
+            check("preconditioning off, learning on: the route is read, nothing may start",
+                    HmgApiEntry.routeDataOn() && !HmgApiEntry.precondOn());
+            settings("preconditioning", true, "model_learning", false);
+            check("preconditioning on, learning off: read", HmgApiEntry.routeDataOn() && HmgApiEntry.precondOn());
+            settings("preconditioning", false, "model_learning", false);
+            check("both off: not read", !HmgApiEntry.routeDataOn());
+        } finally {
+            HmgApiEntry.sMod = null;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         testWrites();
         testSensor();
         testLiveData();
         testNoHmgApi();
         testEvCheck();
+        testRouteData();
         testLifecycle();
         testChargeCurve();
         testBcmListener();

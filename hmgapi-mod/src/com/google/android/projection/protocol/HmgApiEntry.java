@@ -238,6 +238,16 @@ public final class HmgApiEntry extends ModEntry {
                 && egmp(EvDriveLog.prop("ro.build.product"));
     }
 
+    /**
+     * Whether Maps' route data is read (Precond): for preconditioning, and for ChargeLearn,
+     * which learns the car's DC charging only at a charger whose power Maps gave. So learning
+     * goes on with preconditioning off, and on the EVs preconditioning isn't for (precondOn);
+     * nothing is started then (PrecondCore.Switch).
+     */
+    static boolean routeDataOn() {
+        return precondOn() || on("model_learning");
+    }
+
     static boolean batteryCurveOn() {
         return on("battery_curve");
     }
@@ -493,7 +503,7 @@ public final class HmgApiEntry extends ModEntry {
                     if (!Boolean.TRUE.equals(p.getResult())) {
                         return;   // GPM's own init failed: no session to add to
                     }
-                    if (precondOn()) {
+                    if (routeDataOn()) {
                         Precond.onSessionStart(app.context);
                     }
                     if (sEvFits && modelOn()) {
@@ -533,7 +543,7 @@ public final class HmgApiEntry extends ModEntry {
             protected void beforeHookedMethod(Param p) {
                 // (road, side, event, image, angle, number)
                 if (p.args[2] instanceof Integer && ((Integer) p.args[2]).intValue() == EV_NAV_DUMP
-                        && p.args[0] instanceof String && precondOn()) {
+                        && p.args[0] instanceof String && routeDataOn()) {
                     Precond.onNavDump((String) p.args[0]);
                 }
             }
@@ -541,7 +551,7 @@ public final class HmgApiEntry extends ModEntry {
         mod.hook(cl, "gpm.navigation_status.status", new MethodHook() {
             @Override
             protected void beforeHookedMethod(Param p) {
-                if (p.args[0] instanceof Integer && precondOn()) {
+                if (p.args[0] instanceof Integer && routeDataOn()) {
                     Precond.onNavStatus(((Integer) p.args[0]).intValue());
                 }
             }
@@ -736,7 +746,9 @@ public final class HmgApiEntry extends ModEntry {
         if (!mod.settingBoolean("live_data", true)) {
             LiveData.stop();
         }
-        if (!mod.settingBoolean("preconditioning", true)) {
+        if (routeDataOn()) {
+            Precond.check();
+        } else {
             Precond.stop();
         }
     }

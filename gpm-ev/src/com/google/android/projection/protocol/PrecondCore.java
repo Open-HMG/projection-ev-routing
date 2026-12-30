@@ -51,6 +51,16 @@ public final class PrecondCore {
         void log(String msg);
     }
 
+    /**
+     * Whether automatic starts are wanted (the HMG-API mod's "preconditioning" setting, on an
+     * E-GMP car). Asked at every step, so a change counts within one. Off, the core still
+     * reads the route, for the charger's power (ChargeLearn, the EV log): it never starts,
+     * and cancels a request it owns.
+     */
+    public interface Switch {
+        boolean on();
+    }
+
     /** A message for the driver on the head unit's screen (the car's own toast). */
     public interface Notice {
         void show(String text);
@@ -67,7 +77,7 @@ public final class PrecondCore {
             "No battery preconditioning for this charger: Battery conditioning is off in the car's EV settings.";
 
     // ---- states (int so a logger can read them cheaply) --------------------
-    public static final int ST_OFF = 0;         // switch off: parse only
+    public static final int ST_OFF = 0;         // automatic starts off (Switch): route data only
     public static final int ST_IDLE = 1;        // no DC charger target
     public static final int ST_WAITING = 2;     // target, conditions not met
     public static final int ST_REQUESTED = 3;   // Start sent, not Active yet
@@ -204,6 +214,7 @@ public final class PrecondCore {
     private volatile String pubWait = "";
 
     private Config config = DEFAULT_CONFIG;
+    private Switch starts;
 
     public PrecondCore(Vehicle vehicle, Journal journal, Logger logger) {
         this.vehicle = vehicle;
@@ -214,6 +225,23 @@ public final class PrecondCore {
     /** Where SETTING_OFF_NOTICE goes (null: nowhere). Same thread as the rest. */
     public void setNotice(Notice n) {
         notice = n;
+    }
+
+    /** Whether to start by itself (null: always, as the NEMESIS build). Same thread as the rest. */
+    public void setSwitch(Switch s) {
+        starts = s;
+    }
+
+    /** a switch that can't say is off: nothing is started on a guess */
+    private boolean startsOn() {
+        if (starts == null) {
+            return true;
+        }
+        try {
+            return starts.on();
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     public Config config() {
@@ -376,6 +404,12 @@ public final class PrecondCore {
     private void tickInner(long now) {
         if (cancelling) {
             finishCancel(now);
+            return;
+        }
+        if (!startsOn()) {
+            waitReason = "";
+            waitCode = "";
+            cancel("automatic preconditioning switched off", now);   // only if one is ours
             return;
         }
         if (owned) {
@@ -730,6 +764,8 @@ public final class PrecondCore {
             s = ST_CANCELLING;
         } else if (owned) {
             s = activeSeen ? ST_ACTIVE : ST_REQUESTED;
+        } else if (!startsOn()) {
+            s = ST_OFF;
         } else if (journalBroken) {
             s = ST_ERROR;
         } else if (!navActive || target == null) {

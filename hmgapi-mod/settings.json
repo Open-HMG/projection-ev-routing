@@ -75,7 +75,7 @@
       "default": true,
       "title": "Precondition the battery on the way to a DC fast charger",
       "apply": "restart",
-      "description": "E-GMP cars only (Ioniq 5, EV6, Ioniq 6): on the others it stays off. When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off; then the head unit shows a notice once per charger route, so turn this off instead if you don't want it. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
+      "description": "E-GMP cars only (Ioniq 5, EV6, Ioniq 6): on the others it stays off. Off, Maps' route is still read while \"Learn this car\" is on, but nothing is asked of the car. When Maps (Android Auto) guides to a charging stop, asks the car to warm or cool the battery, with the real distance and time to it (the thresholds are below). Off too when the car's own Battery Conditioning setting is off; then the head unit shows a notice once per charger route, so turn this off instead if you don't want it. Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), Phone Turn-by-Turn, or this mod's own Android Auto library patch on the library builds it has one for (US 260507, the Canadian Ioniq 5's 260206, the Ioniq 6's)."
     },
     {
       "key": "precond_min_kw",
@@ -119,7 +119,7 @@
       "default": true,
       "title": "Learn this car: highway consumption and DC charging",
       "apply": "restart",
-      "description": "Compares the energy model with this car's own steady highway drives (10 km stretches at 60 km/h or more) and scales the model's road load to match, between 0.7x and 1.3x. Also learns how fast the car really DC fast-charges in each 10% SOC band, from stops at chargers Maps was guiding to where the car, not the charger, set the pace, so Maps' charge times follow the car's own stops. Takes effect at the next Android Auto session. Turning it off forgets what it learned, and a backup isn't restored after that. Works with EV logs off too: it keeps only a few numbers. They are backed up to any USB drive that has an egmp-aa-ev-logs folder, and restored from it when the car has none."
+      "description": "Compares the energy model with this car's own steady highway drives (10 km stretches at 60 km/h or more) and scales the model's road load to match, between 0.7x and 1.3x. Also learns how fast the car really DC fast-charges in each 10% SOC band, from stops at chargers Maps was guiding to where the car, not the charger, set the pace, so Maps' charge times follow the car's own stops. That needs Maps' route data (see Precondition the battery), but not preconditioning itself: it learns with that off too, and on EVs that aren't E-GMP. Takes effect at the next Android Auto session. Turning it off forgets what it learned, and a backup isn't restored after that. Works with EV logs off too: it keeps only a few numbers. They are backed up to any USB drive that has an egmp-aa-ev-logs folder, and restored from it when the car has none."
     },
     {
       "key": "ev_log",

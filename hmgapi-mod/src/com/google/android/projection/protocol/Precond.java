@@ -28,7 +28,9 @@ import java.util.concurrent.TimeUnit;
  *                            gpm.receiver_service.disconnected (AA session end)
  *
  * The mod's "preconditioning" setting turns it off; so does the car's own
- * "battery conditioning" EV setting (HEV EV_BATTERYCONDITIONING). Requests preconditioning for the next
+ * "battery conditioning" EV setting (HEV EV_BATTERYCONDITIONING). With the mod's setting off
+ * and "Learn this car" on, the route is still read (HmgApiEntry.routeDataOn), for the
+ * charger's power: PrecondCore then starts nothing (PrecondCore.Switch). Requests preconditioning for the next
  * stop when it is a charging stop above the minimum power (the mod's
  * settings, PrecondCore.Config; 50 kW by default).
  *
@@ -194,6 +196,36 @@ public final class Precond {
         }
     }
 
+    /**
+     * The "preconditioning" setting changed while the route stays read: one step now, which
+     * cancels a request of ours if it is off, instead of at the next tick. Nothing before the
+     * first session.
+     */
+    public static void check() {
+        try {
+            Handler h;
+            synchronized (LOCK) {
+                h = sHandler;
+            }
+            if (h == null) {
+                return;
+            }
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        sCore.tick(now());
+                        scheduleTick();
+                    } catch (Throwable t) {
+                        Log.w(TAG, "check failed: " + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            // never disturb GPM
+        }
+    }
+
     /** AA session end: cancel if we own a request. Waits up to 1.5 s. */
     public static void stop() {
         try {
@@ -252,6 +284,12 @@ public final class Precond {
                             Log.i(TAG, msg);
                         }
                     });
+            sCore.setSwitch(new PrecondCore.Switch() {
+                @Override
+                public boolean on() {
+                    return HmgApiEntry.precondOn();
+                }
+            });
             final Context noticeCtx = ctx;
             sCore.setNotice(new PrecondCore.Notice() {
                 @Override
