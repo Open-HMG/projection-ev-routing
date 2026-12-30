@@ -49,9 +49,9 @@ public final class AppProvider {
         if(worker!=null)worker.interrupt();workerToken=token;
         worker=new Thread(new Runnable(){public void run(){
             try {
-                // the Android Auto half's learned capacity and DC curve, fixed for this session
+                // the Android Auto half's learned capacity and DC curve, fixed for this session, and no auxiliary samples from the last one
                 // (its selection event is logged with the first status)
-                source.useLearned(RelayState.read(RelayState.LOCAL_SOCKET));
+                source.startSession(RelayState.read(RelayState.LOCAL_SOCKET));
                 while(subscription.current(token) && mod.enabled()){
                     try {
                         VehicleSource.Snapshot snapshot=source.poll();

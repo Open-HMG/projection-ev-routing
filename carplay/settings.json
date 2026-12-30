@@ -7,7 +7,7 @@
       "default": "auto",
       "title": "Battery capacity",
       "description": "Automatic uses the capacity reported by the BMS. Choose a value only when automatic detection does not select the correct bundled profile.",
-      "warning": "The selected capacity must be available for this vehicle. Apply changes and fully reboot after changing it.",
+      "warning": "A capacity this vehicle has no profile for isn't used: it stays on Automatic, and the log says so. Apply changes and fully reboot after changing it.",
       "options": [
         { "value": "auto", "title": "Automatic (BMS)" },
         { "value": "53000", "title": "53 kWh (Ioniq 6 only)" },

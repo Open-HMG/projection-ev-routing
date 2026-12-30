@@ -26,14 +26,16 @@ public final class EvRouting extends ModEntry {
         } finally {in.close();}
         identityApi=identityApi(mod);
         identityContribution=vehicleIdentity(new JSONObject(profile));
-        batteryCapacityOverrideWh=batteryCapacityOverride(mod.settingString("battery_capacity_wh_override","auto"));
+        batteryCapacityOverrideWh=batteryCapacityOverride(mod);
         mod.log("CarPlayEV battery_capacity_setting="+(batteryCapacityOverrideWh==0?"automatic_bms":batteryCapacityOverrideWh+"_wh_override"));
         if(identityApi!=null)identityApi.registerVehicle(mod.id,identityContribution);
     }
-    private static int batteryCapacityOverride(String value) {
+    private static int batteryCapacityOverride(ModContext mod) {
+        String value=mod.settingString("battery_capacity_wh_override","auto");
         if(value==null || "auto".equals(value))return 0;
         try {int wh=Integer.parseInt(value);if(wh>0)return wh;}catch(NumberFormatException ignored){}
-        throw new IllegalArgumentException("invalid battery_capacity_wh_override="+value);
+        mod.error("CarPlayEV: battery_capacity_wh_override="+value+" isn't a capacity, automatic instead",null);
+        return 0;
     }
     /** the mods that publish the CarPlay identification API, in the order asked: CarPlay Identity,
      *  then Wireless 2.2 (which has it built in; the two conflict, so at most one is loaded) */

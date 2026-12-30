@@ -151,7 +151,7 @@
       "default": "auto",
       "title": "CarPlay: battery capacity",
       "description": "Automatic uses the usable capacity this mod has learned from the BMS (and the learned DC charge curve), or until it has learned one, the bundled profile the BMS capacity selects. Choose a value only when that is wrong: Apple Maps then gets the bundled profile for it, as the CarPlay mod did.",
-      "warning": "The selected capacity must be available for this vehicle. Apply changes and fully reboot after changing it.",
+      "warning": "A capacity this vehicle has no profile for isn't used: it stays on Automatic, and the log says so. Apply changes and fully reboot after changing it.",
       "options": [
         { "value": "auto", "title": "Automatic (learned, or BMS)" },
         { "value": "53000", "title": "53 kWh (Ioniq 6 only)" },

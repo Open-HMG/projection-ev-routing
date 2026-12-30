@@ -18,9 +18,9 @@ This feature was added in HMG-API 1.1.0-rc.6. Earlier supported versions can vie
 
 ## What EV Routing logs mean
 
-Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source.
+Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source; one this vehicle has no profile for is logged as not used. A capacity no bundled profile matches is logged as `battery profile estimated`, with the nearest profile it was scaled from.
 
-An unexpected BMS capacity uses HMG-API's error channel and appears red in the log viewer. Identical retry failures are suppressed until the condition changes. The error reports the nearest profile, difference and ±1,000 Wh tolerance when applicable.
+An unexpected BMS capacity (the first two reads of one that is then estimated, too) uses HMG-API's error channel and appears red in the log viewer. Identical retry failures are suppressed until the condition changes. The error reports the nearest profile, difference and ±1,000 Wh tolerance when applicable.
 
 `status sent: result=0` means the stock native sender accepted the message. It does not independently prove that the iPhone received or accepted it. The recurring status line contains SOC, energy, range, an optional full-range estimate, auxiliary watts/source and the low-battery state.
 

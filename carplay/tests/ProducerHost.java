@@ -4,6 +4,22 @@ import org.json.*;
 import java.nio.file.*;
 import java.util.Arrays;
 public final class ProducerHost {
+    /** the car's values, for poll() */
+    static final class Car extends VehicleSource {
+        int capacity=77400,energy=0xffff,climate=10,heater=0;
+        Car(String profile,int override) throws Exception {super(null,profile,override);}
+        Object[] display(){return new Object[]{Double.valueOf(50),Integer.valueOf(206)};}
+        int hev(int transaction,Integer flag) throws java.io.IOException {
+            if(transaction==27)return 2;
+            switch(flag.intValue()){
+                case 0x35:return capacity/2;
+                case 0x31:return energy;
+                case 0x4f:if(climate==-2)throw new java.io.IOException("HEV refused");return climate;
+                case 0x43:return heater;
+                default:return 5;
+            }
+        }
+    }
     static void check(boolean ok,String name){if(!ok)throw new AssertionError(name);}
     public static void main(String[] args) throws Exception {
         JSONArray fixtures=new JSONArray(new String(Files.readAllBytes(Paths.get(args[0])),"UTF-8"));
@@ -47,9 +63,12 @@ public final class ProducerHost {
         JSONObject tied=new JSONObject();tied.put("58000",new JSONObject());tied.put("60000",new JSONObject());
         try{VehicleSource.selectCapacity(tied,59000);throw new AssertionError("accepted tied capacity");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("reported=59000 Wh")>=0 && expected.getMessage().indexOf("ambiguous tie")>=0,"capacity tie diagnostic");}
         try{VehicleSource.selectCharging(variants,63000);throw new AssertionError("accepted unsupported capacity");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("capacity_wh=63000")>=0,"unsupported capacity diagnostic");}
-        try{new VehicleSource(null,profile,63000);throw new AssertionError("accepted unsupported override");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("unsupported battery capacity override")>=0,"unsupported override diagnostic");}
+        VehicleSource unlisted=new VehicleSource(null,profile,63000);
+        check(unlisted.batterySelection().equals("automatic_bms") && unlisted.takeBatterySelectionEvent().indexOf("no 63000 Wh profile")>=0,"an override without a profile: automatic, logged");
         String ev6Profile=new String(Files.readAllBytes(Paths.get(args[2])),"UTF-8");
-        try{new VehicleSource(null,ev6Profile,72600);throw new AssertionError("accepted Ioniq 5-only override on EV6");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("unsupported battery capacity override")>=0,"EV6 rejects 72.6 kWh override");}
+        check(new VehicleSource(null,ev6Profile,72600).batterySelection().equals("automatic_bms"),"EV6 with the Ioniq 5's 72.6 kWh setting: automatic");
+        Car ev6=new Car(ev6Profile,72600);ev6.capacity=77400;
+        check(ev6.poll().values[1]==77400,"... and it gets the BMS capacity's profile");
         String ioniq6Profile=new String(Files.readAllBytes(Paths.get(args[4])),"UTF-8");
         VehicleSource ioniq6=new VehicleSource(null,ioniq6Profile,53000);
         check(ioniq6.batterySelection().equals("settings_override_profile_53000"),"Ioniq 6 selects compiled 53 kWh profile");
@@ -100,6 +119,38 @@ public final class ProducerHost {
         check(ModelContracts.availableWh(14900,62943)==29800 && ModelContracts.availableWh(0xffff,62943)==-1 && ModelContracts.availableWh(0,62943)==-1 && ModelContracts.availableWh(40000,62943)==-1,"BMS available energy decoded, invalid refused");
         for(String bad:new String[]{null,"",dc.substring(0,dc.lastIndexOf(' ')),dc.replace("0:230000","100:230000"),dc.replace("33359:135000","30000:135000"),dc.replace("17000","17")})
             try{ModelContracts.parseCurve(bad,62943);throw new AssertionError("accepted DC curve "+bad);}catch(IllegalArgumentException expected){}
+        // one invalid auxiliary value costs the sample, not the BMS energy
+        Car car=new Car(profile,0);car.useLearned(new RelayState.Learned("62943 1",dc));car.energy=14900;
+        check(car.poll().values[2]==29800,"BMS energy with good auxiliary values");
+        car.heater=0xff;check(car.poll().values[2]==29800,"BMS energy with a battery heater that isn't sent");
+        car.heater=0;car.climate=0xffff;check(car.poll().values[2]==29800,"BMS energy with no climate power");
+        car.climate=-2;check(car.poll().values[2]==29800,"BMS energy with the climate power unreadable");
+        car.energy=0xffff;check(car.poll().values[2]==31472,"no BMS energy: SOC x capacity");
+        // a new session's auxiliary averages start over
+        VehicleSource.AuxiliaryAverage again=new VehicleSource.AuxiliaryAverage(400);
+        again.update(Integer.valueOf(3000),0);again.update(Integer.valueOf(3000),60000000000L);again.restart();
+        check(!again.hasAverage() && again.update(Integer.valueOf(1000),900000000000L)==400,"new session: the profile's default, not the last session's average");
+        check(again.update(Integer.valueOf(1000),960000000000L)==1000,"... and its first average is from its own samples");
+        // a BMS capacity no bundled profile matches
+        Car other=new Car(profile,0);other.capacity=63000;
+        for(int i=0;i<2;i++)try{other.poll();throw new AssertionError("unmatched capacity taken at once");}catch(java.io.IOException expected){check(expected.getMessage().indexOf("reported=63000 Wh")>=0,"unmatched capacity diagnostic");}
+        VehicleSource.Snapshot est=other.poll();JSONObject ev=new JSONObject(new String(est.charging,"UTF-8")).getJSONObject("vehicle_parameters");
+        check(est.values[1]==63000 && ev.getJSONArray("vehicle_energy_axis_wh").getInt(10)==63000 && est.values[2]==31500,"the third time: the capacity the BMS reports, not a profile's");
+        check(ev.getJSONArray("vehicle_charge_axis_w").toString().equals(variants.getJSONObject("58000").getJSONObject("charging_contract").getJSONObject("vehicle_parameters").getJSONArray("vehicle_charge_axis_w").toString()),"... with the nearest profile's powers");
+        check(est.batterySource.equals("bms_evenergycapa_reported_63000_estimated_from_58000") && other.takeBatterySelectionEvent().indexOf("estimated")>=0 && other.takeBatterySelectionEvent()==null,"... said to be an estimate, once");
+        other.capacity=63002;check(other.poll().values[1]==63000,"... and kept");
+        Car jumpy=new Car(profile,0);
+        for(int i=0;i<6;i++){jumpy.capacity=63000+2000*(i%2);try{jumpy.poll();throw new AssertionError("took a capacity that keeps changing");}catch(java.io.IOException expected){}}
+        jumpy.capacity=77360;check(jumpy.poll().values[1]==77400,"a matching capacity is taken at once");
+        for(int bad:new int[]{20000,130000}){Car no=new Car(profile,0);no.capacity=bad;for(int i=0;i<5;i++)try{no.poll();throw new AssertionError("took "+bad+" Wh");}catch(java.io.IOException expected){}}
+        check(VehicleSource.nearestCapacity(tied,59000)==58000 && VehicleSource.nearestCapacity(variants,80700)==77400,"of two as near, the smaller");
+        for(int wh:new int[]{58000,72600,84000}){
+            JSONObject made=new JSONObject(new Car(profile,0).estimatedCharging(77400,wh)),bundled=variants.getJSONObject(String.valueOf(wh)).getJSONObject("charging_contract");
+            for(String k:new String[]{"vehicle_energy_axis_wh","vehicle_charge_axis_w","energy_w_per_h"}){
+                JSONArray m=made.getJSONObject("vehicle_parameters").getJSONArray(k),n=bundled.getJSONObject("vehicle_parameters").getJSONArray(k);
+                check(m.length()==n.length(),k);for(int i=0;i<m.length();i++)check(Math.abs(m.getDouble(i)-n.getDouble(i))<=1,"scaling gives the bundled "+wh+" Wh variant: "+k);
+            }
+        }
         System.out.println("PASS producer fixtures, compiled capacity-profile selection, Hyundai SOC flooring, auxiliary averaging and hysteresis, the contracts from the learned model, and subscription lifecycle");
     }
 }

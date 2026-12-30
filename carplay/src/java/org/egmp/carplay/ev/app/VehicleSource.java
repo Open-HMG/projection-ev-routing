@@ -4,12 +4,14 @@ import java.io.*;
 import java.lang.reflect.*;
 import org.json.*;
 /** Read-only HSCAN/HEV adapter. No network, automatic profile updates or fake readings. */
-public final class VehicleSource {
+public class VehicleSource {   // not final: the host test stands in for the car (hev, display)
     static final long AUXILIARY_WINDOW_NS=60000000000L;
     static final int AUXILIARY_ROUND_W=25;
     /** after the first average, a new one is sent only this far from the last (Maps re-plans on a change) */
     static final int AUXILIARY_STEP_W=400;
     static final int CAPACITY_TOLERANCE_WH=1000;
+    /** a BMS capacity no bundled profile matches is taken (estimate) in this range, once read this many polls running */
+    static final int ESTIMATE_MIN_WH=30000,ESTIMATE_MAX_WH=120000,ESTIMATE_POLLS=3;
     public static final class Snapshot {
         public final int[] values;
         public final byte[] charging,consumption;
@@ -25,7 +27,9 @@ public final class VehicleSource {
     private int maxWh;
     /** the Android Auto half's learned capacity in use (useLearned), 0: the bundled profiles */
     private int learnedWh;
-    private final int overrideWh;
+    /** the owner's capacity setting; 0: automatic, also when this car has no profile for the setting */
+    private int overrideWh;
+    private int unmatchedWh,unmatchedPolls;
     private final double[] wPerHReference;
     private final double efficiency;
     private String charging,batterySource="unresolved";
@@ -35,11 +39,14 @@ public final class VehicleSource {
     private Object adapter,binder;
     private final AuxiliaryAverage auxiliaryAverage;
     static final class AuxiliaryAverage {
+        private final int initial;
         private int published;
         private long started=-1,sum;
         private int count;
         private boolean averaged;
-        AuxiliaryAverage(int initial){published=initial;}
+        AuxiliaryAverage(int initial){this.initial=initial;published=initial;}
+        /** a new session: nothing of the last one's, which can be days old, goes into its averages */
+        void restart(){published=initial;started=-1;sum=0;count=0;averaged=false;}
         int update(Integer sample,long now){
             if(started<0)started=now;
             else if(now<started){started=now;sum=0;count=0;}
@@ -107,15 +114,54 @@ public final class VehicleSource {
         if(contract.getInt("model_id")!=12582922 || values.getJSONArray("vehicle_energy_axis_wh").getInt(10)!=capacity)throw new IOException("invalid capacity profile "+capacity);
         String encoded=contract.toString();bounded(encoded);return encoded;
     }
+    /** the bundled profile nearest to this capacity; of two as near, the smaller */
+    static int nearestCapacity(JSONObject profiles,int reported) throws Exception {
+        JSONArray names=profiles.names();if(names==null || names.length()==0)throw new IOException("no capacity profiles");
+        int best=0;
+        for(int i=0;i<names.length();i++){int c=Integer.parseInt(names.getString(i)),d=Math.abs(c-reported)-Math.abs(best-reported);if(best==0 || d<0 || d==0 && c<best)best=c;}
+        return best;
+    }
+    /**
+     * The charging contract for a capacity no bundled profile has: the nearest one's powers at the
+     * same share of the battery, over this capacity's energies (as the bundled variants were made
+     * from the 77.4 kWh reference).
+     */
+    String estimatedCharging(int nearest,int capacity) throws Exception {
+        JSONObject v=new JSONObject(selectCharging(capacityProfiles,nearest)).getJSONObject("vehicle_parameters");
+        JSONArray e=v.getJSONArray("vehicle_energy_axis_wh"),w=v.getJSONArray("vehicle_charge_axis_w");StringBuilder curve=new StringBuilder();
+        for(int i=0;i<e.length();i++)curve.append(i==0?"":" ").append(Math.round((double)e.getInt(i)*capacity/nearest)).append(':').append(w.getInt(i));
+        String generated=ModelContracts.charging(capacity,curve.toString(),wPerHReference,REFERENCE_WH,efficiency);bounded(generated);return generated;
+    }
+    /**
+     * No bundled profile within CAPACITY_TOLERANCE_WH of what the BMS reports. Without one Apple
+     * Maps got nothing at all, so the nearest is scaled to the reported capacity, which is the one
+     * sent. Only a plausible capacity, read ESTIMATE_POLLS polls running (a value from just after
+     * start would stay for the drive); until then, and for the rest, this throws as before.
+     */
+    private void estimateBattery(int reported,IOException unmatched) throws Exception {
+        if(reported<ESTIMATE_MIN_WH || reported>ESTIMATE_MAX_WH)throw unmatched;
+        if(reported==unmatchedWh)unmatchedPolls++;else {unmatchedWh=reported;unmatchedPolls=1;}
+        if(unmatchedPolls<ESTIMATE_POLLS)throw unmatched;
+        int nearest=nearestCapacity(capacityProfiles,reported);
+        charging=estimatedCharging(nearest,reported);maxWh=reported;
+        batterySource="bms_evenergycapa_reported_"+reported+"_estimated_from_"+nearest;
+        batterySelectionEvent="battery profile estimated: source=BMS reported="+reported+" Wh, which no bundled profile matches (nearest="+nearest+" Wh, scaled to it), supported="+capacityProfiles.names();
+    }
     private void resolveBattery(int reported) throws Exception {
+        try {selectCapacity(capacityProfiles,reported);}catch(IOException unmatched){estimateBattery(reported,unmatched);return;}
         int selected=selectCapacity(capacityProfiles,reported),difference=Math.abs(selected-reported);
         charging=selectCharging(capacityProfiles,selected);maxWh=selected;
         batterySource="bms_evenergycapa_reported_"+reported+"_profile_"+selected+"_difference_"+difference;
         batterySelectionEvent="battery profile selected: source=BMS reported="+reported+" Wh, profile="+selected+" Wh, difference="+difference+" Wh";
     }
+    /** the owner's capacity; one this car has no profile for (another model's) is left out, and logged: automatic */
     private void resolveOverride(int selected) throws Exception {
-        try {charging=selectCharging(capacityProfiles,selected);}
-        catch(IOException failure){throw new IOException("unsupported battery capacity override capacity_wh="+selected+" supported="+capacityProfiles.names());}
+        if(capacityProfiles.optJSONObject(String.valueOf(selected))==null){
+            overrideWh=0;
+            batterySelectionEvent="battery capacity setting not used: no "+selected+" Wh profile for this car (supported="+capacityProfiles.names()+"), automatic instead";
+            return;
+        }
+        charging=selectCharging(capacityProfiles,selected);
         maxWh=selected;batterySource="settings_override_profile_"+selected;
         batterySelectionEvent="battery profile selected: source=settings override, profile="+selected+" Wh";
     }
@@ -140,6 +186,8 @@ public final class VehicleSource {
         return true;
     }
     static final int REFERENCE_WH=77400;
+    /** a CarPlay session starts: the learned values for it (useLearned), and no old auxiliary samples */
+    public synchronized boolean startSession(RelayState.Learned learned){auxiliaryAverage.restart();return useLearned(learned);}
     synchronized String chargingContract(){return charging;}
     String consumptionContract(){return consumption;}
     String batterySelection(){return maxWh==0?"automatic_bms":batterySource;}
@@ -154,7 +202,7 @@ public final class VehicleSource {
     private static byte[] bounded(String value) throws Exception {
         byte[] b=value.getBytes("UTF-8");if(b.length==0 || b.length>=8192 || value.indexOf(0)>=0)throw new IllegalArgumentException("contract length/NUL");return b;
     }
-    private int hev(int transaction,Integer flag) throws Exception {
+    int hev(int transaction,Integer flag) throws Exception {
         Class<?> pc=Class.forName("android.os.Parcel"),ib=Class.forName("android.os.IBinder");
         if(binder==null)binder=Class.forName("android.os.ServiceManager").getMethod("getService",String.class).invoke(null,"com.hkmc.micom.hev");
         if(binder==null)throw new IOException("HEV unavailable");
@@ -175,17 +223,21 @@ public final class VehicleSource {
         if(Double.isNaN(percent) || Double.isInfinite(percent) || percent<0 || percent>100)throw new IllegalArgumentException("SOC bounds");
         return (int)Math.floor(percent);
     }
+    /** the display's battery % and range (HSCAN) */
+    Object[] display() throws Exception {
+        if(adapter==null){
+            ClassLoader parent=(ClassLoader)service.getClass().getMethod("getClassLoader").invoke(service);
+            ClassLoader hcan=(ClassLoader)Class.forName("dalvik.system.PathClassLoader").getConstructor(String.class,ClassLoader.class).newInstance("/system/framework/com.hkmc.ext.hcan.jar",parent);
+            Class<?> cls=hcan.loadClass("com.hkmc.telematics.hscan.tm_interface.TM_HSCANAdapter");
+            adapter=cls.getMethod("getDefaultAdapter",Class.forName("android.content.Context")).invoke(null,service);
+        }
+        return new Object[]{adapter.getClass().getMethod("remainBatteryPercentage").invoke(adapter),
+            adapter.getClass().getMethod("ableDriveDistance",byte.class).invoke(adapter,Byte.valueOf((byte)0))};
+    }
     public synchronized Snapshot poll() throws Exception {
         Double soc=null;Integer range=null,auxiliarySample=null,availableWh=null;long sampledNs=0;
         try {
-            if(adapter==null){
-                ClassLoader parent=(ClassLoader)service.getClass().getMethod("getClassLoader").invoke(service);
-                ClassLoader hcan=(ClassLoader)Class.forName("dalvik.system.PathClassLoader").getConstructor(String.class,ClassLoader.class).newInstance("/system/framework/com.hkmc.ext.hcan.jar",parent);
-                Class<?> cls=hcan.loadClass("com.hkmc.telematics.hscan.tm_interface.TM_HSCANAdapter");
-                adapter=cls.getMethod("getDefaultAdapter",Class.forName("android.content.Context")).invoke(null,service);
-            }
-            Object s=adapter.getClass().getMethod("remainBatteryPercentage").invoke(adapter);
-            Object r=adapter.getClass().getMethod("ableDriveDistance",byte.class).invoke(adapter,Byte.valueOf((byte)0));
+            Object[] shown=display();Object s=shown[0],r=shown[1];
             if(!(s instanceof Number) || !(r instanceof Integer))throw new IOException("HSCAN types");
             double pct=((Number)s).doubleValue();int km=((Integer)r).intValue();
             if(km<0 || km>=2000)throw new IOException("HSCAN bounds");
@@ -195,9 +247,11 @@ public final class VehicleSource {
         try {
             if(hev(27,null)!=2)throw new IOException("CAN generation");
             if(maxWh==0){int raw=hev(3,0x35);long wh=(long)raw*2L;if(wh<10000 || wh>200000)throw new IOException("unexpected BMS energy capacity: raw="+raw+", reported="+wh+" Wh");resolveBattery((int)wh);}
-            auxiliarySample=Integer.valueOf(auxiliary(hev(3,0x4f),hev(3,0x24),hev(3,0x33),hev(3,0x43)));
-            // the BMS available energy (learned capacity in use): unreadable, SOC x capacity as before,
-            // without costing the auxiliary sample or the binder
+            // each on its own: one invalid auxiliary value (a unit not sent) costs that sample, not the energy
+            try {auxiliarySample=Integer.valueOf(auxiliary(hev(3,0x4f),hev(3,0x24),hev(3,0x33),hev(3,0x43)));}
+            catch(IllegalArgumentException invalid){auxiliarySample=null;}
+            catch(Exception unreadable){auxiliarySample=null;binder=null;}
+            // the BMS available energy (learned capacity in use): unreadable, SOC x capacity as before
             if(learnedWh>0){try {int wh=ModelContracts.availableWh(hev(3,0x31),maxWh);availableWh=wh<0?null:Integer.valueOf(wh);}catch(Exception noEnergy){availableWh=null;}}
         } catch(Exception failure){binder=null;capacityFailure=failure;}
         if(maxWh==0)throw new IOException(capacityFailure==null?"BMS energy capacity unavailable":capacityFailure.getMessage());
