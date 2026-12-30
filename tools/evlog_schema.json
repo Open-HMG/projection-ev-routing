@@ -369,7 +369,7 @@
       "name": "precond_wait",
       "type": "string",
       "pattern": "^[a-z_]{1,24}(:-?[0-9]{1,6})?$",
-      "desc": "why battery preconditioning is waiting, a code (no_distance, at_charger, too_far, start_limit, journal, status_unreadable, hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified, rerouting, old_data, settings_unreadable, refused_warm, refused_hand, refused_timeout, refused_permission, refused, relay_down); empty when not waiting"
+      "desc": "why battery preconditioning is waiting, a code (no_distance, at_charger, too_far, start_limit, journal, status_unreadable, hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified (NEMESIS build only), rerouting and old_data (iPhone only), restarted, settings_unreadable, refused_warm, refused_hand, refused_timeout, refused_permission, refused, relay_down); empty when not waiting"
     },
     {
       "name": "pwr_motor_raw",

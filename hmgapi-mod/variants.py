@@ -45,6 +45,8 @@ STANDALONE_TEXTS = {
         ("The plugs Maps is told the car takes, on both phones (Google Maps and Apple Maps), which",
          "The plugs Google Maps is told the car takes, which"),
         (" An iPhone may need to be paired with the car again after a change.", "")],
+    "model_learning": [
+        (" (Apple Maps too, with its preconditioning setting on Watch only or On)", "")],
     "ev_connector_nacs": [
         (" Apple Maps needs the CarPlay Identity mod, and the iPhone may need to be paired with the car again.", "")],
 }

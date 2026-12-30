@@ -7,7 +7,7 @@
 # Auto settings are taken, and each library recipe parses and stays clear of
 # the Wireless mod's recipe for the same library build.
 # Both builds (hmgapi-mod/variants.py): egmp-aa-ev, beside the Wireless mod it requires, and
-# egmp-aa-ev-standalone, alone (no Wireless, no preconditioning). Then the two together:
+# egmp-aa-ev-standalone, alone (no Wireless, no CarPlay half). Then the two together:
 # HMG-API refuses that (their "conflicts").
 #   HMGAPI_SDK=<unpacked mod SDK> HMGAPI_MAPS=<HMG-API's maps/> WIRELESS=<the Wireless mod's folder> \
 #     sh hmgapi-mod/test/engine-test.sh
@@ -177,6 +177,7 @@ check_mod() {
         # both builds precondition: the standalone one with its own route data patch
         has "$P: conditioning command" "conditioning" "$out"
         has "$P: relay service" "relay" "$out"
+        has "$P: the relay service's readings taken (RelayVehicle)" "reads hv.ready, hv.conditioning, hv.conditioning_active [$ID]" "$out"
         if [ $KIND = full ]; then
             # the CarPlay half's files (mod.json parts, patches.json): its four models only, each with its profile
             case $P in
@@ -210,7 +211,16 @@ check_mod() {
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conflicts"])' "$MOD/mod.json")"
         has "the CarPlay mod's capacity setting carried over: same key, a text default" "auto" \
             "$(python3 -c 'import json,sys; print([s["default"] for s in json.load(open(sys.argv[1]))["settings"] if s["key"] == "battery_capacity_wh_override"])' "$MOD/settings.json")"
+        # nobody has seen an iPhone name a charger to these cars: off until docs/CAR-TEST-0.9.md passes
+        has "preconditioning for Apple Maps: off by default, or watch only, or on" "off ['off', 'watch', 'on']" \
+            "$(setting precond_carplay "$MOD")"
+        has "Apple Maps with the learned consumption: on by default" "True" "$(setting carplay_learned_consumption "$MOD")"
     else
+        for k in carplay_ev precond_carplay carplay_learned_consumption battery_capacity_wh_override; do
+            has "standalone: no CarPlay setting $k" "none" "$(setting $k "$MOD")"
+        done
+        hasnt "standalone: its settings don't speak of Apple Maps or an iPhone" "yes" \
+            "$(grep -q 'Apple Maps\|iPhone\|CarPlay EV' "$MOD/settings.json" && echo yes || echo no)"
         hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \
             "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("replaces"), m.get("parts"), [s["key"] for s in json.load(open(sys.argv[2]))["settings"]])' "$MOD/mod.json" "$MOD/settings.json")"
     fi
@@ -322,6 +332,7 @@ has "... with its licence and notice" "LICENSE LICENSE-carplay NOTICE-carplay.md
 has "standalone build: none of them" "Android Auto only" "$(code "$SOLO")"
 has "... and the licence of what it has" "LICENSE" "$(cd "$SOLO" && ls)"
 
+setting() { python3 -c 'import json,sys; s=[x for x in json.load(open(sys.argv[2]+"/settings.json"))["settings"] if x["key"]==sys.argv[1]]; print(s[0]["default"], [o["value"] for o in s[0].get("options", [])]) if s else print("none")' "$1" "$2"; }   # setting <key> <mod folder>: its default and choices
 md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
 

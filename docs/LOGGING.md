@@ -185,7 +185,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 
 The `cp_*` columns are the CarPlay half's (it runs in another process and tells them through the relay service, which the log asks every 10 s). All are empty when no status went out in the last 30 s; one alone is empty when it wasn't known. They are in the HMG-API build only, and logs from before 0.9 don't have them: every tool here reads columns by name.
 
-`precond_wait` is the check that held back the last start attempt (`PrecondCore.tryStart`):
+`precond_wait` is the check that held back the last start attempt. In the HMG-API build the relay service decides, for both phones ([PRECONDITIONING.md](PRECONDITIONING.md)):
 
 | Code | Meaning |
 |---|---|
@@ -193,22 +193,23 @@ The `cp_*` columns are the CarPlay half's (it runs in another process and tells 
 | `at_charger` | already within the arrival distance |
 | `too_far` | more than the start window away (`precond_window_min`) |
 | `start_limit` | this route's starts are used up (`precond_max_starts`) |
-| `journal` | the ownership journal can't be written |
+| `journal` | the journal of running requests can't be written, or couldn't be read when the relay service started |
 | `status_unreadable` | the car's READY, setting or indicator couldn't be read |
 | `hands_off` | the car is already conditioning, started by someone else |
 | `setting_off:<value>` | the car's own **Battery conditioning** EV setting isn't on (HEV `EV_BATTERYCONDITIONING`, 2 = on) |
 | `not_ready:<value>` | the car isn't READY (HEV `EV_RDY`, 1 = READY) |
 | `indicator:<value>` | the battery conditioning indicator read neither Off nor Active |
-| `not_verified` | the car interface check failed: NEMESIS build, the framework isn't the verified one; HMG-API build, the hook map lacks the reads or the `relay` service didn't answer |
-| `rerouting` | the phone is working out a new route: no new start until it has one |
-| `old_data` | the phone's distance and time are too old to start by |
+| `not_verified` | NEMESIS build only (and HMG-API builds before 0.9.0-beta.3): the car interface check failed |
+| `rerouting` | iPhone only: Apple Maps is loading or working out a route, so no start until it guides |
+| `old_data` | iPhone only: its last news is over 60 s old, too old to start by |
+| `restarted` | a request may have been running for this route when the relay service restarted: no other start on this route |
 | `settings_unreadable` | the mod's preconditioning settings couldn't be read yet |
 | `refused_warm` | HMG-API refused the start: the pack is warm already (the mod never asks to heat it anyway) |
-| `refused_hand` | HMG-API refused it: conditioning was stopped by hand, and automatic starts wait for a manual one |
-| `refused_timeout` | HMG-API refused it: an earlier start timed out, and automatic starts wait for a manual one |
+| `refused_hand` | HMG-API refused it: conditioning was stopped by hand, and automatic starts wait for a manual one or a new drive |
+| `refused_timeout` | HMG-API refused it: the car didn't take an earlier start in time, and automatic starts wait for a manual one or a new drive |
 | `refused_permission` | HMG-API refused it: the mod isn't allowed the conditioning command |
 | `refused` | HMG-API refused it for another reason (in the unit's log) |
-| `relay_down` | the relay service, which does the preconditioning, didn't answer for 30 s |
+| `relay_down` | the relay service, which does the preconditioning, didn't answer for 30 s, or 75 s with no route |
 
 Climate values come from `IDATCService.getVRClimateStatus(flag)` (txn 0x29, a pure getter over the DATC service's caches; flags `DATCFlag` 2, 5, 6, 8, 9, 12, 13). Drive mode comes from a passive `IBCMListener` (the service pushes the cached mode on registration and every change); `getDriveMode()` is never called because it sends a MICOM request and can show the drive-mode pop-up.
 

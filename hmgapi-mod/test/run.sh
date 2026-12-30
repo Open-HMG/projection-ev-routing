@@ -12,6 +12,7 @@
 #    car, with each safety rule taken out in turn
 #  - precond/CpFactsContractTest: the CarPlay half's NextStop, its line to the relay service,
 #    and that same simulated car: the two halves are built apart and share only the line
+#  - wait-codes-test.sh: every reason for waiting is in docs/LOGGING.md and the EV log's schema
 #  - SocCurveTest: the battery % curve message (sensor 26), as Maps reads it
 #  - ModTest: sensor 23, EvCar without a hook map
 #  - RelayTest: the relay service's answers, who may ask, and the state it keeps
@@ -88,6 +89,7 @@ mkdir -p "$OUT/cp-facts"
 javac -nowarn -cp "$OUT/precond-sim/classes:$CP" -d "$OUT/cp-facts" "$CPN/NextStop.java" "$CPN/StartGuard.java" "$CPN/NativeBridge.java" \
     hmgapi-mod/test/precond/CpPhone.java hmgapi-mod/test/precond/CpFactsContractTest.java
 java -cp "$OUT/cp-facts:$OUT/precond-sim/classes:$CP" com.google.android.projection.protocol.CpFactsContractTest
+sh hmgapi-mod/test/wait-codes-test.sh
 java -cp "$CP" dev.egmp.aaev.RelayTest
 javac -nowarn -cp "$CP" -d "$OUT/accepted" hmgapi-mod/test/accepted/*.java
 java -cp "$OUT/accepted:$CP" dev.egmp.aaev.AcceptedSocketTest

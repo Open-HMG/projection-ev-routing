@@ -2,7 +2,7 @@ package com.google.android.projection.protocol;
 
 /**
  * The preconditioning thresholds as the HMG-API mod's settings set them
- * (PrecondCore.Config, through Precond.configure / setConfig): the minimum
+ * (PrecondCore.Config, setConfig): the minimum
  * charger power, the start window, the arrival distance and the starts per
  * route, clamping, and a change on the current route. Reuses PrecondTest's rig
  * and protobuf builders (gpm-ev/test). hmgapi-mod/test/run.sh runs it.
