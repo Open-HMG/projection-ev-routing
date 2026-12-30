@@ -7,7 +7,8 @@ import java.util.Random;
 /**
  * Google Maps' route in one Android Auto session, as the facts lines the relay service
  * takes (PrecondFacts): the guidance state, the stops ("S" messages) and the distances to
- * them ("P"), each kept until the next one. Pure Java, one thread (Precond's).
+ * them ("P"), each kept until the next one, but no distance to stops it wasn't given for.
+ * Pure Java, one thread (Precond's).
  */
 final class AaFeed {
     /** unsigned decimal; tells this session from the last one, and says nothing else */
@@ -51,15 +52,37 @@ final class AaFeed {
         return true;
     }
 
-    /** An empty list is no news: Maps sends some updates without. True for a change. */
+    /**
+     * An empty list is no news: Maps sends some updates without. True for a change. When the
+     * stops are others or in another order, the distances go: Maps sends the new ones right
+     * after, and until then the old ones would be read as the new stop's (its "arrived", or a
+     * charger 300 km away as 5 km).
+     */
     boolean onDestinations(List<NavProto.Destination> d, long now) {
         if (d.isEmpty()) {
             return false;
         }
         at = now;
         boolean changed = !PrecondFacts.stops(d).equals(PrecondFacts.stops(stops));
+        if (!stops.isEmpty() && !samePlaces(d, stops)) {
+            rems = Collections.<NavProto.Remaining>emptyList();
+        }
         stops = d;
         return changed;
+    }
+
+    /** a new planned energy or power is the same stop still; one without an address goes by those of a charger too */
+    private static boolean samePlaces(List<NavProto.Destination> a, List<NavProto.Destination> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            NavProto.Destination x = a.get(i), y = b.get(i);
+            if (x.key != y.key || x.key == 0 && (x.hasStation != y.hasStation || x.maxPowerKw != y.maxPowerKw)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** True for the first distances to these stops; the next ones can wait for their turn. */

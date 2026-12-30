@@ -43,7 +43,7 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes"
 javac -nowarn -d "$OUT/classes" -cp "$ANDROID_JAR:$RT:$CLIENT" \
     gpm-ev/test/shim/android/util/Log.java gpm-ev/test/shim/android/os/SystemClock.java \
     hmgapi-mod/test/shim/android/os/Binder.java hmgapi-mod/test/shim/android/os/Parcel.java \
-    hmgapi-mod/test/shim/android/os/Handler.java hmgapi-mod/test/shim/android/os/HandlerThread.java hmgapi-mod/test/shim/android/os/Looper.java hmgapi-mod/test/shim/android/os/SystemProperties.java \
+    hmgapi-mod/test/shim/android/os/Handler.java hmgapi-mod/test/shim/android/os/HandlerThread.java hmgapi-mod/test/shim/android/os/Looper.java hmgapi-mod/test/shim/android/os/SystemProperties.java hmgapi-mod/test/shim/android/content/Intent.java \
     gpm-ev/src/$PKG/NavProto.java gpm-ev/src/$PKG/PrecondCore.java gpm-ev/src/$PKG/EvRowAgg.java \
     gpm-ev/src/$PKG/EvLogger.java gpm-ev/src/$PKG/EvModelTemplate.java gpm-ev/src/$PKG/EvDriveLog.java gpm-ev/src/$PKG/EvUsbFeed.java gpm-ev/src/$PKG/RoadLearn.java \
     gpm-ev/src/$PKG/ChargeLearn.java gpm-ev/src/$PKG/ChargeCurve.java gpm-ev/src/$PKG/CanDb.java \

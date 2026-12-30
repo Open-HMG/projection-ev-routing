@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
  * What is sent, and when: a changed state or stop at once, distances every 2 s at most, and
  * everything again every 5 s while guiding, so that the relay knows this side is alive. With
  * no Android Auto route it asks for the status every 30 s, or every 5 s during a CarPlay one.
+ * An answer is the status from before the line, so after a change it asks again in 1 s.
  *
  * Everything runs on one HandlerThread.
  */
@@ -44,9 +45,9 @@ public final class Precond {
     static final String TAG = "EvPrecond";
     /** the ownership journal up to 0.9.0-beta.2; the relay service keeps it now */
     private static final String OLD_JOURNAL = "evprecond.owned";
-    static final long REMAINING_MS = 2000, HEARTBEAT_MS = 5000, IDLE_MS = 30 * 1000L;
-    /** an answer older than this says nothing any more */
-    static final long STATUS_MS = 30 * 1000L;
+    static final long REMAINING_MS = 2000, SOON_MS = 1000, HEARTBEAT_MS = 5000, IDLE_MS = 30 * 1000L;
+    /** an answer older than this says nothing any more: during a route, and asking every IDLE_MS */
+    static final long STATUS_MS = 30 * 1000L, STATUS_IDLE_MS = 75 * 1000L;
     static final String RELAY_DOWN = "relay_down";
 
     private static final Object LOCK = new Object();
@@ -54,6 +55,7 @@ public final class Precond {
     private static boolean sLoggedParseError;
     /** the last answer, or what stands in for it; replaced whole, read from any thread */
     static volatile Status sStatus = Status.none(PrecondCore.ST_OFF, 0, false);
+    private static volatile long sGoodForMs = STATUS_IDLE_MS;
 
     // the handler thread's
     private static AaFeed sFeed = new AaFeed(new SecureRandom());
@@ -65,6 +67,7 @@ public final class Precond {
 
     /** One answer of the relay (RelayService has the fields). Immutable. */
     static final class Status {
+        /** uptimeMillis, which stops while the unit sleeps, as the Handler's delay to the next question does */
         final long at;
         /** false: nobody asks at the moment, so it doesn't get old */
         final boolean asking;
@@ -117,10 +120,10 @@ public final class Precond {
 
     // ---- read-only getters for other components (the EV log, the learners) ---------
 
-    /** The last answer; once it is older than STATUS_MS: ST_ERROR, "relay_down", no route. */
+    /** The last answer; once it is too old (STATUS_MS): ST_ERROR, "relay_down", no route. */
     private static Status status() {
         Status s = sStatus;
-        return s.asking && now() - s.at > STATUS_MS ? Status.none(PrecondCore.ST_ERROR, s.at, true) : s;
+        return s.asking && SystemClock.uptimeMillis() - s.at > sGoodForMs ? Status.none(PrecondCore.ST_ERROR, s.at, true) : s;
     }
 
     /** PrecondCore.ST_* (ST_OFF before anything was asked). */
@@ -249,6 +252,7 @@ public final class Precond {
                 public void run(long now) {
                     if (sFeed.onNavStatus(status, now)) {
                         sendFacts(now);
+                        next(SOON_MS);
                     }
                 }
             });
@@ -292,10 +296,9 @@ public final class Precond {
                         newSession();
                         boolean on = HmgApiEntry.routeDataOn();
                         if (!on || !PrecondHub.CP.equals(sStatus.source)) {
-                            sStatus = Status.none(!on || sStatus.state == PrecondCore.ST_OFF ? PrecondCore.ST_OFF
-                                    : PrecondCore.ST_IDLE, now, on);
+                            noRoute(on);
                         }
-                        next(HEARTBEAT_MS);   // what the relay made of it
+                        next(SOON_MS);   // what the relay made of it
                     } finally {
                         done.countDown();
                     }
@@ -324,7 +327,7 @@ public final class Precond {
             HandlerThread t = new HandlerThread(TAG);
             t.start();
             sHandler = new Handler(t.getLooper());
-            sStatus = Status.none(PrecondCore.ST_OFF, now(), true);
+            sStatus = Status.none(PrecondCore.ST_OFF, SystemClock.uptimeMillis(), true);
             Log.i(TAG, "started");
             return sHandler;
         }
@@ -380,15 +383,13 @@ public final class Precond {
         if (d == null) {
             return;
         }
-        boolean send;
-        if (d.kind == 'S') {
-            send = sFeed.onDestinations(d.destinations, now);
-        } else {
-            // the others go with the next one, or the heartbeat
-            send = sFeed.onRemaining(d.remaining, now) || now - sSentAt >= REMAINING_MS;
-        }
-        if (send && sFeed.guiding()) {
+        // a repeated stop list, and distances out of their turn, go with the next line or the heartbeat
+        boolean change = d.kind == 'S' ? sFeed.onDestinations(d.destinations, now) : sFeed.onRemaining(d.remaining, now);
+        if (sFeed.guiding() && (change || d.kind == 'P' && now - sSentAt >= REMAINING_MS)) {
             sendFacts(now);
+            if (change) {
+                next(SOON_MS);
+            }
         }
     }
 
@@ -403,7 +404,7 @@ public final class Precond {
 
     private static void sendFacts(long now) {
         sSentAt = now;
-        take(exchange(sFeed.line()), now);
+        take(exchange(sFeed.line()));
     }
 
     /** The route as it is, or without one just the status. */
@@ -412,13 +413,19 @@ public final class Precond {
         if (sFeed.guiding()) {
             sendFacts(now);
         } else {
-            take(exchange("precond"), now);
+            take(exchange("precond"));
         }
     }
 
+    /** For the getters, ahead of the relay's own word: no route. on: somebody still asks. */
+    private static void noRoute(boolean on) {
+        sStatus = Status.none(!on || sStatus.state == PrecondCore.ST_OFF ? PrecondCore.ST_OFF : PrecondCore.ST_IDLE,
+                SystemClock.uptimeMillis(), on);
+    }
+
     /** The relay's answer: kept for the getters, its notice shown; and when to ask next. */
-    private static void take(String answer, long now) {
-        Status s = Status.parse(answer, now);
+    private static void take(String answer) {
+        Status s = Status.parse(answer, SystemClock.uptimeMillis());
         if ((s == null) != sRelayDown) {
             sRelayDown = s == null;
             Log.i(TAG, sRelayDown ? "the relay service doesn't answer" : "the relay service answers");
@@ -426,7 +433,12 @@ public final class Precond {
         if (s != null) {
             sStatus = s;
         }
-        next(sFeed.guiding() || PrecondHub.CP.equals(sStatus.source) ? HEARTBEAT_MS : IDLE_MS);
+        if (!sFeed.guiding() && sStatus.guiding && PrecondHub.AA.equals(sStatus.source)) {
+            noRoute(true);   // the relay hasn't got to the route's end yet, and we know better
+            next(SOON_MS);
+        } else {
+            next(sFeed.guiding() || PrecondHub.CP.equals(sStatus.source) ? HEARTBEAT_MS : IDLE_MS);
+        }
         if (s != null && s.notice) {
             toast(sContext, PrecondCore.SETTING_OFF_NOTICE);
         }
@@ -456,6 +468,7 @@ public final class Precond {
 
     /** The next heartbeat or question, in place of the one that was due. */
     private static void next(long ms) {
+        sGoodForMs = ms == IDLE_MS ? STATUS_IDLE_MS : STATUS_MS;
         sHandler.removeCallbacks(TICK);
         sHandler.postDelayed(TICK, ms);
     }

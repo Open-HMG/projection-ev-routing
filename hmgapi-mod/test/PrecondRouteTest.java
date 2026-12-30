@@ -20,8 +20,10 @@ import hmgapi.hook.MethodHook;
  * through. With "preconditioning" off, or on an EV it isn't for, the charger is known to
  * the learning and nothing at all is asked of HMG-API; the same route with it on starts, so
  * the quiet is the setting's doing. Then what Precond sends and when, a CarPlay route in its
- * getters, and a relay that doesn't answer. Reuses ModTest's settings and PrecondTest's
- * route messages. hmgapi-mod/test/run.sh runs it.
+ * getters, a relay that doesn't answer, and what must hold over time: the lease, the end of
+ * a route, other stops with the last ones' distance. The clock is the test's own
+ * (SystemClock's and Handler's shims). Reuses ModTest's settings and PrecondTest's route
+ * messages. hmgapi-mod/test/run.sh runs it.
  */
 public final class PrecondRouteTest {
     static int passed, failed;
@@ -38,15 +40,53 @@ public final class PrecondRouteTest {
     static final MethodHook NEXT_TURN = HmgApiEntry.nextTurnHook(), STATUS = HmgApiEntry.navStatusHook();
     static final String IONIQ5 = "NEEV23.USA.0000.V016.010.260903", KONA = "OSPEEV.USA.0000.V016.010.260903";
 
+    /** Google's app: its files, and the notices it was made to show */
+    static final class App extends android.content.ContextWrapper {
+        static File files;
+        static final List<String> toasts = new ArrayList<String>();
+
+        App() {
+            super(null);
+        }
+
+        @Override
+        public File getFilesDir() {
+            return files;
+        }
+
+        @Override
+        public void sendBroadcast(android.content.Intent i) {
+            toasts.add(i.getAction() + " " + i.extras.get("com.hkmc.intent.extra.TOAST_MESSAGE"));
+        }
+
+        /** as LearnedBackupTest.app: android.jar's constructor only throws */
+        static void start(File dir) throws Exception {
+            files = dir;
+            java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            android.app.ActivityThread.app = (App) ((sun.misc.Unsafe) f.get(null)).allocateInstance(App.class);
+        }
+    }
+
     /** the relay service behind Relay's socket, and HMG-API behind that */
     static final class Unit implements Relay.Transport, PrecondLoop.Api, PrecondLoop.Store {
         final List<String> lines = new ArrayList<String>(), asked = new ArrayList<String>(), log = new ArrayList<String>();
         final Map<String, String> settings = new HashMap<String, String>();
         PrecondLoop loop;
         String journal, holder;
-        int indicator;
-        boolean down;
-        long now = SystemClock.elapsedRealtime();
+        int indicator, setting = 2;
+        /** down: nobody answers; busy: the core's thread is waiting for HMG-API, so answers don't change */
+        boolean down, busy;
+
+        long now() {
+            return SystemClock.elapsedRealtime();
+        }
+
+        void step() {
+            if (!busy) {
+                loop.step(now());
+            }
+        }
 
         void restart(String product) {
             loop = new PrecondLoop(this, this, null, "egmp-aa-ev", product, new PrecondCore.Logger() {
@@ -55,7 +95,7 @@ public final class PrecondRouteTest {
                     log.add(msg);
                 }
             }, null);
-            loop.begin(now);
+            loop.begin(now());
         }
 
         @Override
@@ -64,8 +104,8 @@ public final class PrecondRouteTest {
                 throw new java.io.IOException("connection refused");
             }
             lines.add(request);
-            String a = loop.answer(request, now);
-            loop.step(now);
+            String a = loop.answer(request, now());
+            step();
             return a;
         }
 
@@ -84,7 +124,7 @@ public final class PrecondRouteTest {
         public Map<String, String> vehicle(String... names) {
             Map<String, String> m = new HashMap<String, String>();
             m.put("hv.ready", "1");
-            m.put("hv.conditioning", "2");
+            m.put("hv.conditioning", String.valueOf(setting));
             m.put("hv.conditioning_active", String.valueOf(indicator));
             return m;
         }
@@ -142,13 +182,27 @@ public final class PrecondRouteTest {
 
     static final Unit UNIT = new Unit();
 
-    /** n times 5 s: what Precond had waiting, and the relay's own step */
-    static void run(int n) {
+    /** what Precond has waiting when its time comes, and the relay's own steps */
+    static void seconds(int n) {
         for (int i = 0; i < n; i++) {
-            UNIT.now += 5000;
-            Handler.runDelayed();
-            UNIT.loop.step(UNIT.now);
+            SystemClock.testMs += 1000;
+            Handler.runDue();
+            UNIT.step();
         }
+    }
+
+    /** n times 5 s */
+    static void run(int n) {
+        seconds(5 * n);
+    }
+
+    static void stops(Object... s) throws Throwable {
+        nextTurn(PrecondTest.sMsg(s));
+    }
+
+    /** to the next stop; Maps names no other distance */
+    static void distance(int meters, int seconds) throws Throwable {
+        nextTurn(PrecondTest.pMsg(new int[][] {{meters, seconds}}));
     }
 
     /** Maps guides to a 150 kW charger 30 km / 20 min away, and three refreshes pass */
@@ -184,11 +238,170 @@ public final class PrecondRouteTest {
         check(what + ": the state is off: " + Precond.stateName(), Precond.state() == PrecondCore.ST_OFF);
     }
 
+    /** the lease, a route's end, and a healthy relay that is asked seldom */
+    static void overTime() throws Throwable {
+        set(true, true);
+        car(IONIQ5);
+        route();
+        UNIT.asked();
+        UNIT.lines();
+        run(24);   // Maps says nothing for two minutes, as in a jam
+        String s = UNIT.asked();
+        check("no news from Maps: still heard, the request held: " + s, !s.contains("stop") && "egmp-aa-ev".equals(UNIT.holder));
+        int n = UNIT.lines().split(" \\| ").length;
+        check("... a line every 5 s: " + n, n == 24);
+
+        UNIT.lines();
+        call(STATUS, 2);
+        check("a route ends, the session goes on: the getters know at once: " + Precond.stateName() + " " + Precond.source(),
+                !Precond.navActive() && Precond.source().isEmpty() && Precond.chargerKw() == -1 && Precond.remainingMeters() == -1
+                && Precond.state() != PrecondCore.ST_REQUESTED);
+        seconds(1);
+        check("... and 1 s later what the relay made of it: " + Precond.stateName(), Precond.state() == PrecondCore.ST_CANCELLING
+                || Precond.state() == PrecondCore.ST_IDLE);
+        seconds(40);
+        check("... " + UNIT.asked(), Precond.state() == PrecondCore.ST_IDLE && !Precond.navActive());
+
+        route();
+        UNIT.busy = true;   // the relay's core waits for HMG-API
+        call(STATUS, 2);
+        for (int i = 0; i < 8; i++) {
+            check("the relay is late with it: no route here", !Precond.navActive() && Precond.state() == PrecondCore.ST_IDLE);
+            seconds(1);
+        }
+        UNIT.busy = false;
+        seconds(2);
+        check("... then its word again", !Precond.navActive() && UNIT.asked().endsWith("stop"));
+        route();
+        UNIT.down = true;
+        call(STATUS, 2);
+        check("... or not there at all", !Precond.navActive());
+        UNIT.down = false;
+        run(10);
+
+        UNIT.lines();
+        boolean down = false;
+        for (int i = 0; i < 600000 / 70; i++) {
+            SystemClock.testMs += 70;   // the Handler's thread is up to that late
+            down |= Precond.state() == PrecondCore.ST_ERROR;
+            Handler.runDue();
+        }
+        n = UNIT.lines().split(" \\| ").length;
+        check("ten minutes with no route: asked every 30 s: " + n, n >= 19 && n <= 21);
+        SystemClock.sleptMs += 3600 * 1000;
+        check("... never relay_down, nor after an hour's sleep", !down && Precond.state() != PrecondCore.ST_ERROR);
+        run(7);
+        UNIT.down = true;
+        run(16);
+        check("... but when it is", Precond.state() == PrecondCore.ST_ERROR && Precond.waitCode().equals("relay_down"));
+        UNIT.down = false;
+        run(6);
+        check("... back", Precond.state() == PrecondCore.ST_IDLE);
+    }
+
+    /** Maps names other stops, and the distance to the new next one only in the message after */
+    static void otherStops() throws Throwable {
+        car(IONIQ5);
+        UNIT.indicator = 0;
+        call(STATUS, 1);
+        stops("C", PrecondTest.DC150);
+        distance(30000, 1200);
+        run(2);
+        UNIT.indicator = 1;
+        run(1);
+        UNIT.asked();
+        stops("coffee", null, "C", PrecondTest.DC150);
+        distance(5000, 300);
+        run(1);
+        distance(40, 5);
+        run(1);
+        stops("C", PrecondTest.DC150);
+        run(1);   // later than the car would have it
+        distance(20000, 900);
+        run(4);
+        String s = UNIT.asked();
+        check("at a stop before the charger, then on to it: goes on: " + s, !s.contains("stop") && s.endsWith("route 20 15")
+                && Precond.state() == PrecondCore.ST_ACTIVE);
+        stops("C", new int[] {40000, 150000, 900});
+        run(1);
+        s = UNIT.asked();
+        check("the same stop with another planned energy keeps its distance: " + s, s.equals("route 20 15") && Precond.remainingMeters() == 20000);
+        UNIT.indicator = 0;
+        endRoute();
+        run(4);
+        UNIT.asked();
+
+        int started = 0;
+        for (int every = 1; every <= 6; every += 5) {
+            for (int at = 0; at < 20; at++) {
+                call(STATUS, 1);
+                stops("home", null);
+                distance(5000, 300);
+                seconds(10 + at);
+                stops("far", PrecondTest.DC150, "home", null);
+                distance(300000, 10800);
+                for (int i = 1; i < 30; i++) {
+                    seconds(1);
+                    if (i % every == 0) distance(300000 - 30 * i, 10800 - i);
+                }
+                started += UNIT.asked().contains("start") ? 1 : 0;
+                check("too far: " + Precond.waitCode(), Precond.waitCode().equals("too_far"));
+                call(STATUS, 2);
+                seconds(3);
+            }
+        }
+        check("a charger 300 km away added 5 km from home: never started: " + started, started == 0);
+
+        call(STATUS, 1);
+        stops("C", PrecondTest.DC150);
+        distance(30000, 1200);
+        stops("D", PrecondTest.DC150);
+        run(3);
+        check("no distance to a new stop: no start: " + Precond.waitCode(), UNIT.asked().isEmpty() && Precond.waitCode().equals("no_distance"));
+        endRoute();
+        call(STATUS, 1);
+        distance(30000, 1200);
+        stops("C", PrecondTest.DC150);
+        run(3);
+        check("the first stop may come after its distance", UNIT.asked().startsWith("auto-start 30 20"));
+        endRoute();
+        UNIT.asked();
+    }
+
+    /** a session whose end nobody told us of */
+    static void sessions() throws Throwable {
+        car(IONIQ5);
+        route();
+        UNIT.asked();
+        UNIT.lines();
+        Precond.onSessionStart(android.app.ActivityThread.app);
+        String s = UNIT.lines(), h = UNIT.asked();
+        check("a new session: the relay is told the last one is over: " + s + " / " + h, s.equals("bye | precond") && h.equals("stop")
+                && !Precond.navActive());
+        Precond.stop();
+        check("... a session that said nothing has no end to tell", UNIT.lines().isEmpty());
+    }
+
+    /** the car's own setting is off: the driver is told, once a route */
+    static void notice() throws Throwable {
+        car(IONIQ5);
+        UNIT.setting = 1;
+        App.toasts.clear();
+        route();
+        run(10);
+        check("one notice on the head unit's screen: " + App.toasts, App.toasts.toString().equals(
+                "[com.hkmc.intent.action.TOAST " + PrecondCore.SETTING_OFF_NOTICE + "]"));
+        check("... and nothing started: " + Precond.waitCode(), UNIT.asked().isEmpty() && Precond.waitCode().equals("setting_off:1"));
+        UNIT.setting = 2;
+        endRoute();
+    }
+
     public static void main(String[] a) throws Throwable {
         File dir = File.createTempFile("precond", "");
         dir.delete();
         dir.mkdirs();
-        LearnedBackupTest.app(dir);
+        App.start(dir);
+        SystemClock.testMs = 1000000;
         File old = new File(dir, "evprecond.owned");
         check("(beta 2's journal is there)", old.createNewFile());
         Relay.sTransport = UNIT;
@@ -204,14 +417,28 @@ public final class PrecondRouteTest {
         String s = UNIT.lines();
         check("the lines: a change at once, the first distances too, then the heartbeat: " + s,
                 s.equals("facts 1 - - | facts 1 1 - | facts 1 1 30000:1200 | facts 1 1 30000:1200 | facts 1 1 30000:1200 | facts 1 1 30000:1200"));
+        nextTurn(PrecondTest.pMsg(new int[][] {{29950, 1198}}));
+        UNIT.lines();
         nextTurn(PrecondTest.pMsg(new int[][] {{29900, 1195}}));
         nextTurn(PrecondTest.sMsg(new Object[] {"C", PrecondTest.DC150}));
         s = UNIT.lines();
         check("distances within 2 s of a line and the same stop again wait: " + s, s.isEmpty());
         nextTurn(PrecondTest.sMsg(new Object[] {"C", PrecondTest.DC150, "home", null}));
         s = UNIT.lines();
-        check("another stop doesn't: " + s, s.equals("facts 1 2 29900:1195"));
+        check("another stop doesn't, and has no distance yet: " + s, s.equals("facts 1 2 -"));
+        distance(29900, 1195);
+        s = UNIT.lines();
+        check("... its first one goes out at once: " + s, s.equals("facts 1 2 29900:1195"));
         nextTurn(PrecondTest.sMsg(new Object[] {"C", PrecondTest.DC150}));
+        distance(30000, 1200);
+        UNIT.lines();
+        for (int i = 1; i <= 10; i++) {
+            seconds(1);
+            distance(30000 - i, 1200);
+        }
+        s = UNIT.lines();
+        check("a distance each second: a line every other: " + s, s.split(" \\| ").length >= 5 && s.split(" \\| ").length <= 6);
+        distance(30000, 1200);
 
         // the same route, once the owner turns it on
         set(true, true);
@@ -260,14 +487,18 @@ public final class PrecondRouteTest {
         check("... once", UNIT.lines().isEmpty());
 
         // an iPhone's route, with no Android Auto: the log and the learners see it
-        UNIT.exchange("facts 1 cp 9 1 1 1 " + UNIT.now + " 1:350:48000:1200:7 12000:600");
+        UNIT.exchange("facts 1 cp 9 1 1 1 " + UNIT.now() + " 1:350:48000:1200:7 12000:600");
         UNIT.lines();
-        run(1);
+        seconds(1);
         check("a CarPlay route in the getters: " + Precond.source() + " " + Precond.chargerKw(), Precond.source().equals("cp")
                 && Precond.chargerKw() == 350 && Precond.chargerDepartureWh() == 48000 && Precond.chargerChargeSeconds() == 1200
                 && Precond.remainingMeters() == 12000 && UNIT.lines().equals("precond"));
         Precond.stop();
         check("... which the end of an Android Auto session leaves alone", Precond.source().equals("cp"));
+        seconds(1);
+        UNIT.lines();
+        run(4);
+        check("... asked for every 5 s", UNIT.lines().equals("precond | precond | precond | precond"));
         UNIT.exchange("bye cp 9");
         run(1);
         check("... until it ends", Precond.source().isEmpty() && Precond.chargerKw() == -1);
@@ -278,15 +509,17 @@ public final class PrecondRouteTest {
         UNIT.down = true;
         run(1);
         check("one answer missing: the last one stands", Precond.navActive() && Precond.waitCode().isEmpty());
-        Precond.sStatus = Precond.Status.parse("ok 1 aa 3 - 1 30000 1200 1 150 - - 0", SystemClock.elapsedRealtime() - Precond.STATUS_MS - 1000);
+        run(4);
+        check("... for 25 s", Precond.navActive());
+        run(2);
         check("none for 30 s: an error, relay_down, no route", Precond.state() == PrecondCore.ST_ERROR && Precond.waitCode().equals("relay_down")
                 && !Precond.navActive() && Precond.chargerKw() == -1 && Precond.source().isEmpty());
         UNIT.down = false;
-        run(1);
+        run(2);   // the first answer is from before that line, when the relay had given us up
         check("... back", Precond.navActive() && Precond.chargerKw() == 150);
         set(false, false);
         Precond.stop();
-        Handler.runDelayed();
+        run(20);
         Precond.Status off = Precond.sStatus;
         check("everything off: nobody asks, and that isn't an error", !off.asking && Precond.state() == PrecondCore.ST_OFF);
 
@@ -295,6 +528,10 @@ public final class PrecondRouteTest {
                 && Precond.Status.parse("ok 1 aa x - 1 1 1 1 1 1 1 0", 0) == null);
         Precond.Status n = Precond.Status.parse("ok 1 aa 2 setting_off:1 1 - 1200 1 150 - - 1", 0);
         check("a notice, a wait code, an unknown number", n.notice && n.wait.equals("setting_off:1") && n.meters == -1 && n.seconds == 1200);
+        overTime();
+        otherStops();
+        sessions();
+        notice();
         for (String l : UNIT.log) {
             check("no session or stop named in the log: " + l, !l.matches(".*[0-9]{9}.*"));
         }
