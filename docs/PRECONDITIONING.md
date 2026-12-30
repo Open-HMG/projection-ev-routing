@@ -12,7 +12,7 @@ Google Maps -> GPM's process: Precond, AaFeed ----\   facts ... aa
 Apple Maps  -> iAP2 service: the CarPlay half ----/   facts ... cp
 ```
 
-- **The phones' halves only report.** Maps' route payloads come from `gpm.navigation_status.next_turn` event 33 (the turn-by-turn library patch), guidance from `gpm.navigation_status.status`, the session end from `gpm.receiver.destroy` / `gpm.receiver_service.disconnected`. `AaFeed` makes one line of it all; changes go out at once, distances every 2 s at most, everything again every 5 s.
+- **The phones' halves only report.** Maps' route payloads come from `gpm.navigation_status.next_turn` event 33 (the turn-by-turn library patch), guidance from `gpm.navigation_status.status`, the session end from `gpm.receiver.destroy` / `gpm.receiver_service.disconnected`. `AaFeed` makes one line of it all; changes go out at once, distances every 2 s at most, everything again every 5 s. When Maps names other stops, or in another order, the old distances are dropped and the new next stop's goes out as soon as Maps sends it (right after): otherwise a charger 300 km away would for a moment be 5 km away.
 - **The relay service decides**, with one `PrecondCore`, because it is the only process that may send HMG-API's vehicle commands and the only one that sees both phones. It reads the car (`hv.ready`, `hv.conditioning`, `hv.conditioning_active`) and the mod's settings itself: at start, on a new route, and every 10 s during one. The thresholds (`precond_min_kw`, `precond_window_min`, `precond_arrival_m`, `precond_max_starts`) apply to the current route too.
 - **HMG-API keeps its own guards**: READY, the Battery Conditioning setting, a warm pack, the owner's permission, one request for the unit, a stop by hand wins, and an end when the car's indicator doesn't come on in time. The mod never sends `warm` or a manual `start`, which would go past them.
 
@@ -32,7 +32,7 @@ precond            -> the status, read only
 status: ok 1 <aa|cp|-> <state> <wait|-> <guiding> <m> <s> <station> <kW> <departWh> <chargeS> <notice 0|1>
 ```
 
-Every line is the whole picture, so a lost one costs nothing. An answer is the status from before the line that asked, as the core has a thread of its own. `notice` is 1 once a route, in an answer to that phone's own `facts`: its half then shows the car's on-screen notice that the car's **Battery conditioning** setting is off (`PrecondCore.SETTING_OFF_NOTICE`). Session ids and stop keys are never logged.
+Every line is the whole picture, so a lost one costs nothing; `-` means that no stop is named or no distance known, not "as before". A request ends when the route names no stop. An answer is the status from before the line that asked, as the core has a thread of its own. `notice` is 1 once a route, in an answer to that phone's own `facts`: its half then shows the car's on-screen notice that the car's **Battery conditioning** setting is off (`PrecondCore.SETTING_OFF_NOTICE`). Session ids and stop keys are never logged.
 
 ### Two phones, one request
 
@@ -49,7 +49,9 @@ The iPhone sends changes only, so its data is also judged by its age: no start w
 
 ### After a crash
 
-Before the first command of a request goes out, the relay writes the journal `state/precond.journal` in its data folder; without it there is no start. The line is `1 <route>`, and the routes that had a start before it, each as `<1 aa|2 cp> <sid> <rt>`; once the request is over the `1` becomes `0`. If the relay's core thread dies the whole service exits and HMG-API starts it again. It then cancels what the journal says may be running, and gives none of the routes named there another start (`restarted`), because how many they had isn't known any more. A plain `1` from 0.9.0-beta.2 is cancelled and bars nothing. A cancel HMG-API doesn't answer is tried again every minute after the first 12 tries.
+Before the first command of a request goes out, the relay writes the journal `state/precond.journal` in its data folder; without it there is no start. The line is `1 <route>[;<route>...]`: the route a request may be running for, then the last ones that had a start, each as `<1 aa|2 cp> <sid> <rt>:<starts>:<key of the stop it's done with>`; once the request is over the `1` becomes `0`. If the relay's core thread dies the whole service exits and HMG-API starts it again. It then cancels what the journal says may be running, and gives that route no other start (`restarted`; its starts read `-` from then on), because how the request went isn't known. The other routes go on with the starts they had left, so a restart between two chargers costs nothing. A plain `1` from 0.9.0-beta.2 is cancelled and bars nothing.
+
+Should the journal be lost or damaged, `conditioning.owned` beside it, which is written before each start too, or the damaged file itself still leads to the cancel; which route it was isn't known then, and none is barred. With a journal that can't be read at all there is no automatic start until the service restarts (`journal`). A cancel HMG-API doesn't answer is tried again every minute after the first 12 tries.
 
 A stop goes out only while HMG-API names this mod as the holder, so nobody else's request is ended. Status and stop are two calls, which leaves a gap of some milliseconds.
 
@@ -68,15 +70,15 @@ While the relay is down, HMG-API goes on with the last distance and time (it is 
 | `refused` | HMG-API refused for another reason |
 | `rerouting` | iPhone only: no start until it guides again |
 | `old_data` | iPhone only: its last news is over 60 s old |
-| `restarted` | this route had a start before the relay service restarted |
+| `restarted` | a request may have been running for this route when the relay service restarted |
 | `settings_unreadable` | the mod's settings couldn't be read yet |
-| `relay_down` | the relay service hasn't answered Google's app for 30 s (state `ERROR`) |
+| `relay_down` | the relay service hasn't answered Google's app for 30 s, or 75 s with no route (state `ERROR`) |
 
 A refused start was never sent, so it isn't counted, and it is tried again after 5 minutes. HMG-API has one refusal that isn't one: "the car's service failed" can come after half a start went out. That one is cancelled like any failed start.
 
 ### Google's app without Android Auto
 
-`Precond.watch()` starts with the process while the route is read (preconditioning or "Learn this car" on), and asks the relay for its status every 30 s, or every 5 s during a CarPlay route. So the EV log's `nav_*` columns and the learning of the DC charge curve work for iPhone-only owners too. With "preconditioning" off, or on an EV it isn't for, the route is still followed (state `OFF`) and nothing is asked of the car.
+`Precond.watch()` starts with the process while the route is read (preconditioning or "Learn this car" on), and asks the relay for its status every 30 s, or every 5 s during a CarPlay route. After a change it asks again in 1 s, and a route that ended is gone from its getters at once, whatever the relay's last answer says. So the EV log's `nav_*` columns and the learning of the DC charge curve work for iPhone-only owners too. With "preconditioning" off, or on an EV it isn't for, the route is still followed (state `OFF`) and nothing is asked of the car.
 
 ### Tests
 
@@ -85,7 +87,7 @@ A refused start was never sent, so it isn't counted, and it is tried again after
 - `PrecondTest` and `PrecondConfigTest` as they are, and once more through `AaFeed`, the line and `PrecondHub`.
 - `PrecondLoopTest`: the line, the queue, the thread, HMG-API's refusals.
 - `PrecondRouteTest`: from the navigation hooks to HMG-API's command.
-- `precond/precond-sim.sh`: `PrecondSim` runs the relay's side against the SDK's own `Commands` class (HMG-API's real conditioning rules) and a simulated car, with a crash at every write and command and 4000 random drives. It runs again with each safety rule taken out, and then has to fail.
+- `precond/precond-sim.sh`: `PrecondSim` runs the relay's side against the SDK's own `Commands` class (HMG-API's real conditioning rules) and a simulated car, with a crash at every write and command and 4000 random drives. It runs again with each of 21 rules taken out, and then has to fail.
 
 ## Research and the first build
 
