@@ -445,7 +445,7 @@
     {
       "name": "cp_arrival_wh",
       "type": "number",
-      "desc": "CarPlay: the battery energy Apple Maps expects on arrival at the next stop, Wh"
+      "desc": "CarPlay: the battery energy Apple Maps expects on arrival at the next stop, Wh; only with \"Precondition the battery for Apple Maps\" on Watch only or On, empty otherwise"
     },
     {
       "name": "pack_max_c",

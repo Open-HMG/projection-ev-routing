@@ -147,8 +147,8 @@ public final class ContractTest {
         check("altitude gain 6.35 Wh/m, loss 5.63 Wh/m", up == 6.35 && down == 5.63);
 
         // the consumption values: what the Android Auto half shares, through to the ten values
-        String[][] cars = {{"hyundai/ioniq-5", "NEEV", "1.005", "0.981"}, {"hyundai/ioniq-6", "CEEV", "1.13", "1.009"},
-                {"kia/ev6", "CVEV", "0.88", "0.9"}};
+        String[][] cars = {{"hyundai/ioniq-5", "NEEV", "1.005", "0.981", "203.2"}, {"hyundai/ioniq-6", "CEEV", "1.13", "1.009", "184.3"},
+                {"kia/ev6", "CVEV", "0.88", "0.9", "177.0"}};
         for (String[] car : cars) {
             String p = new String(Files.readAllBytes(Paths.get("carplay/vehicles/" + car[0] + "/profiles.json")), "UTF-8");
             double[] bundled = array(p, "vehicle_consumption_values_wh_per_m", 0);
@@ -160,6 +160,7 @@ public final class ContractTest {
             double[] sent = ModelContracts.consumptionValues(bundled, f, v[2]);
             System.out.println("      " + car[1] + " at " + r + " after 41 stretches: x " + Math.round(f * 1000) / 1000.0 + ", 100 km/h "
                     + Math.round(bundled[5] * 10000) / 10.0 + " -> " + Math.round(sent[5] * 10000) / 10.0 + " Wh/km");
+            check(car[1] + ": level " + v[0] + " Wh/km (docs/ENERGY-MODEL.md)", v[0] == Double.parseDouble(car[4]));
             check(car[1] + ": factor " + car[3], Math.abs(f - Double.parseDouble(car[3])) < 0.0006);
             // nothing learned, mild: the values as they are
             v = ModelContracts.parseConsumption(SharedState.consumption(a, c, null, 1f, 20));

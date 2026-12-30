@@ -49,7 +49,7 @@ For scale, 0.2254 Wh/m equals 225.4 Wh/km; a 400 W load over one hour uses 400 W
 
 ### Whose the numbers are, and what the ten positions seem to be
 
-The ten consumption values and the 21 `energy_w_per_h` numbers of the bundled Ioniq 5 profile (and the EV6's, copied from it) aren't Hyundai's. They are, number for number, those evmaps has for a Porsche Taycan. The Ioniq 6's consumption values are the same ones × 0.87. Nothing in them was measured on an E-GMP car.
+The ten consumption values and the 21 `energy_w_per_h` numbers of the bundled Ioniq 5 profile (and the EV6's, copied from it) aren't Hyundai's. They are, number for number, those [augard/evmaps](https://github.com/augard/evmaps) has for a Porsche Taycan (`KiaMaps/Core/Vehicle/PorscheParameters.swift`). The Ioniq 6's consumption values are the same ones × 0.87. Nothing in them was measured on an E-GMP car.
 
 [xwtk/projection.ev-routing](https://github.com/xwtk/projection.ev-routing) (GPL-3.0) documents the ten positions as constant speeds: 27, 45, 60, 75, 90, 100, 110, 120, 130 and 140 km/h. By its own account the first is only known to be about 25 to 30, and the last two are inferred, not measured. Credit for this finding is theirs; no code or tables were taken from it. We haven't confirmed it with an iPhone. What we have ourselves fits it: read that way, the values from 100 km/h up are within about 7 % of our own model for the Ioniq 5, which was fitted to logs.
 

@@ -360,9 +360,9 @@ After 41 stretches:
 |---|---|---|---|---|
 | Ioniq 5 | 1.005 | 203.2 Wh/km | 209.1 | 0.981 |
 | Ioniq 6 | 1.13 | 184.3 | 181.9 | 1.009 |
-| EV6 | 0.88 | 177.1 | 209.1 | 0.897, sent as 0.90 |
+| EV6 | 0.88 | 177.0 | 209.1 | 0.897, sent as 0.90 |
 
-The EV6's profile has the Ioniq 5's values, so a normal EV6 already ends at the lower limit. With nothing learned and no cold the profile's values are sent byte for byte. **Not checked with an iPhone yet:** whether Apple Maps' energy on a cold or a learned car gets closer to the real one (`cp_road_factor`, `cp_cold_wh_per_km` and `cp_arrival_wh` in the [EV log](LOGGING.md) are there for that).
+The EV6's profile has the Ioniq 5's values, so a normal EV6 already ends at the lower limit. With nothing learned and no cold the profile's values are sent byte for byte. **Not checked with an iPhone yet:** whether Apple Maps' energy on a cold or a learned car gets closer to the real one (`cp_road_factor`, `cp_cold_wh_per_km` and `cp_arrival_wh` in the [EV log](LOGGING.md) are there for that; `cp_arrival_wh` only with "Precondition the battery for Apple Maps" on Watch only or On, and it is off by default).
 
 ## On-car learning (DC charge curve)
 

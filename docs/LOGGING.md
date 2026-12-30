@@ -181,7 +181,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `cp_aux_w` | number | CarPlay: auxiliary power sent, W |
 | `cp_road_factor` | number | CarPlay: what the profile's ten consumption values were multiplied by for this car's learned road load (1 = as bundled) |
 | `cp_cold_wh_per_km` | number | CarPlay: what was added to those values for the cold, Wh/km |
-| `cp_arrival_wh` | number | CarPlay: the battery energy Apple Maps expects at the next stop, Wh |
+| `cp_arrival_wh` | number | CarPlay: the battery energy Apple Maps expects at the next stop, Wh. Only with "Precondition the battery for Apple Maps" on Watch only or On (off by default): otherwise the route isn't read and this stays empty |
 
 The `cp_*` columns are the CarPlay half's (it runs in another process and tells them through the relay service, which the log asks every 10 s). All are empty when no status went out in the last 30 s; one alone is empty when it wasn't known. They are in the HMG-API build only, and logs from before 0.9 don't have them: every tool here reads columns by name.
 
