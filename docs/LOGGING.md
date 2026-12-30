@@ -147,7 +147,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `speed_max_kph` | number | max of the 1 s speed samples in the row, km/h |
 | `alt_delta_m` | number | GPS altitude change since the file started, m (head unit GPS, last fix under 10 s old). Only the altitude is used; no position or fix time is logged |
 | `drive_mode_raw` | int | drive mode pushed by the BCM service: 0 default, 1 normal, 2 sport, 3 eco, 4 snow (`BCMConstants.DriveMode`) |
-| `bheat_pwr_raw` | int | HEV 0x43 live battery heater power, raw |
+| `bheat_pwr_raw` | int | HEV 0x43 live battery heater power, raw: 100 W per unit, 255 = no value (the column is the raw number, not watts, in every version) |
 | `fast_charging_raw` | int | HEV 0x28 FAST_CHARGING, raw |
 | `chg_sts_raw` | int | HEV 0x1d CHG_STS, raw |
 | `chg_quick_rem_min` | int | HEV 0x0f the car's own estimate of DC charging time remaining, min (matches the dash) |

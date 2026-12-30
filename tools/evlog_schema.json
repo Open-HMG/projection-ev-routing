@@ -273,7 +273,7 @@
     {
       "name": "bheat_pwr_raw",
       "type": "int",
-      "desc": "HEV 0x43 live battery heater power, raw"
+      "desc": "HEV 0x43 live battery heater power, raw: 100 W per unit, 255 = no value"
     },
     {
       "name": "fast_charging_raw",

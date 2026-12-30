@@ -317,8 +317,13 @@ public final class EvModelSender {
         sWinterScaled = null;
     }
 
-    /** HEV live climate power (~20 W per unit) and live battery heater power (W) */
-    static final int HEV_FLAG_BATT_HEATER_W = 0x43;
+    /**
+     * HEV live battery heater power: 100 W per unit, as the car's own EV app reads it (and
+     * the CarPlay half, VehicleSource.auxiliary); 0xff and above: no value. Not yet seen
+     * above 0 in a log.
+     */
+    static final int HEV_FLAG_BATT_HEATER = 0x43;
+    static final int BATT_HEATER_W_PER_UNIT = 100, BATT_HEATER_INVALID = 0xff;
     /** a new drain must differ by this much for this long before it is sent (Maps re-routes at 500 W) */
     static final int AUX_STEP_W = 400;
     static final long AUX_HOLD_MS = 60000;
@@ -338,22 +343,22 @@ public final class EvModelSender {
      * it asks for that block, so a car below 2 that sends the heater's power gets it added.
      */
     static int auxDrainRawW() {
-        int heat = CanDb.generation() == 0 ? -1 : EvCar.hev(HEV_FLAG_BATT_HEATER_W, SHARED_MAX_AGE_MS);
-        // 0xffff: not sent (a car below CAN database generation 2 never sends the climate's 0x4f)
-        heat = heat >= EvCar.HEV_INVALID16 ? -1 : heat;
+        int heat = CanDb.generation() == 0 ? -1 : EvCar.hev(HEV_FLAG_BATT_HEATER, SHARED_MAX_AGE_MS);
+        heat = heat < 0 || heat >= BATT_HEATER_INVALID ? -1 : heat * BATT_HEATER_W_PER_UNIT;
         float clim;
         if (CanDb.older()) {
             clim = RoadLearn.climateW(true, -1, EvCar.hev(HEV_FLAG_COMPRESSOR_W, SHARED_MAX_AGE_MS),
                     EvCar.hev(HEV_FLAG_BATT_COOL, SHARED_MAX_AGE_MS));
             clim = Float.isNaN(clim) ? -1f : clim;
         } else {
+            // 0xffff: not sent (a car below CAN database generation 2 never sends it)
             int c = EvCar.hev(HEV_FLAG_CLIMATE_W, SHARED_MAX_AGE_MS);
             clim = c < 0 || c >= EvCar.HEV_INVALID16 ? -1f : c * CLIMATE_W_PER_UNIT;
         }
         if (clim < 0 && heat < 0) {
             return -1;
         }
-        float w = (clim > 0 ? clim : 0f) + (heat > 0 && heat < 20000 ? heat : 0);
+        float w = (clim > 0 ? clim : 0f) + (heat > 0 ? heat : 0);
         return Math.round(w);
     }
 

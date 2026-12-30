@@ -379,7 +379,7 @@ Replaying the 2022 EV6's logs (`EV_LOGS=<folder> sh gpm-ev/test/run.sh`, ChargeL
 ## Winter add-on and the block-4 test (test settings, 2026-11-21)
 
 **`winter_model`** (off by default) appends blocks Ford's sample doesn't have. They go after the model in the same sensor-23 message, and protobuf merges the second block 8 into the first. `EvModelSender.withWinter` rewrites the 2-byte length. The model plus the add-on is about 12.5 KB.
-- **6** `auxiliary_drain_at_time[0]`: the live climate power (HEV 0x4f × 20 W) plus the battery heater (HEV 0x43, W), in 100 W steps. A change of 400 W or more has to hold for 60 s before it is sent, because Maps re-routes when `6[0]` moves by 500 W or more.
+- **6** `auxiliary_drain_at_time[0]`: the live climate power (HEV 0x4f × 20 W) plus the battery heater (HEV 0x43 × 100 W, 255: no value), in 100 W steps. (Up to 0.9.0-beta.2 0x43 was taken as watts, 100 times too low. The 100 W step is how the car's own EV app reads it; no log has the heater running yet.) A change of 400 W or more has to hold for 60 s before it is sent, because Maps re-routes when `6[0]` moves by 500 W or more.
 - **8.2** `charging_curves_at_temperature`: the DC rows (350–50 kW, the Supercharger rows included), 13 points each, capped at the cold-pack limits from the logbook: 5 °C → 90 kW, 12 °C → 120 kW, 18 °C → 160 kW, and 22 °C → the warm curve. Maps picks a set by `1.8`, the live pack temperature. They are scaled to the learned capacity like 8.1. The learned charge curve isn't applied to them, because they are caps.
 - **10** `battery_preconditioning`: **assumed** E-GMP values, nothing measured:
   - target pack temperature 15 / 22 / 25 °C at 50 / 150 / 350 kW;
