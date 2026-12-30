@@ -64,8 +64,8 @@ def main():
  # ARM harness artifact is not shipped; tests can execute the real JNI code offline.
  run(a.clang,*arm,'-I'+str(native/'compat'),*jni_flags,'-c',R/'tests/jni_imports.c','-o',out/'jni_imports.o')
  run(a.lld,'-Ttext=0x02000000','-e','bridge_bind','-o',out/'bridge_jni_test.elf',out/'bridge_jni.o',out/'jni_imports.o')
- hmg=out/'hmg-classes';wireless_api=out/'wireless-api';oem=out/'oem-stubs';classes=out/'mod-classes';tests=out/'tests'
- for p in (hmg,wireless_api,oem,classes,tests):
+ hmg=out/'hmg-classes';wireless_api=out/'wireless-api';oem=out/'oem-stubs';classes=out/'mod-classes';tests=out/'tests';unit=out/'unit-tests'
+ for p in (hmg,wireless_api,oem,classes,tests,unit):
   if p.exists():shutil.rmtree(p)
  # as HMG-API's own build.sh compiles it (--release 8), which 2.0's source needs; this mod's stays Java 7
  compile_java(list((up/'core/runtime/java').rglob('*.java'))+list((up/'core/runtime/stubs').rglob('*.java')),hmg,[a.android_jar,a.json_jar],java,'8')
@@ -75,8 +75,12 @@ def main():
  compile_java(api_files,wireless_api,[a.android_jar],java)
  compile_java(list((R/'stubs').rglob('*.java')),oem,[a.android_jar],java)
  compile_java(list((R/'src/java').rglob('*.java')),classes,[hmg,wireless_api,oem,a.android_jar,a.json_jar],java)
- compile_java(list((R/'tests').glob('*.java')),tests,[classes,hmg,wireless_api,a.android_jar,a.json_jar],java)
+ next_stop=R/'tests/NextStopHost.java'
+ compile_java([p for p in (R/'tests').glob('*.java') if p!=next_stop],tests,[classes,hmg,wireless_api,a.android_jar,a.json_jar],java)
  run(java/'java','-cp',':'.join(map(str,[a.json_jar,classes,hmg,tests])),'org.egmp.carplay.ev.app.ProducerHost',R/'tests/fixtures/status.json',*[R/'vehicles'/entry['path'] for entry in config['profiles']])
+ # NextStop and AppProvider as they are, over the made-up unit: its classes come first
+ compile_java([next_stop,*(R/'tests/unit').rglob('*.java')],unit,[classes,hmg,oem,a.android_jar],java)
+ run(java/'java','-cp',':'.join(map(str,[unit,a.json_jar,classes,hmg,wireless_api,oem,a.android_jar])),'org.egmp.carplay.ev.app.NextStopHost',R/'vehicles'/config['profiles'][0]['path'])
  for folder,jar_name in [(hmg,'hmg-compile.jar'),(wireless_api,'wireless-api-compile.jar'),(oem,'oem-compile.jar'),(classes,'hooks-classes.jar')]:classjar(folder,out/jar_name)
  dex=out/'dex';dex.mkdir(exist_ok=True)
  run(java/'java','-cp',a.d8_jar,'com.android.tools.r8.D8','--min-api','18','--lib',a.android_jar,'--lib',(java/'javac').resolve().parents[1],'--classpath',out/'hmg-compile.jar','--classpath',out/'wireless-api-compile.jar','--classpath',out/'oem-compile.jar','--output',dex,out/'hooks-classes.jar')
