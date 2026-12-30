@@ -313,6 +313,15 @@ PY
     want=no; [ "$KIND" = full ] && [ -f hmgapi-mod/key-handover.json ] && want=yes
     has "key-handover.json in the $KIND build: $want" "$want" "$([ -f "$MOD/key-handover.json" ] && echo yes || echo no)"
 }
+# whose code each build carries, with its licence: the CarPlay half (GPL-3.0-or-later, another
+# author's) in the full build only
+code() { unzip -p "$1/hooks.jar" classes.dex | LC_ALL=C grep -q "Lorg/egmp/carplay/" && echo "CarPlay classes" || echo "Android Auto only"; }
+echo "=== licences"
+has "full build: the CarPlay half's classes" "CarPlay classes" "$(code "$FULL")"
+has "... with its licence and notice" "LICENSE LICENSE-carplay NOTICE-carplay.md" "$(cd "$FULL" && echo LICENSE* NOTICE*)"
+has "standalone build: none of them" "Android Auto only" "$(code "$SOLO")"
+has "... and the licence of what it has" "LICENSE" "$(cd "$SOLO" && ls)"
+
 md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
 
