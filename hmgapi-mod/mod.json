@@ -10,7 +10,7 @@
   ],
   "license": "AGPL-3.0 AND GPL-3.0-or-later",
   "repo": "https://github.com/Open-HMG/projection-ev-routing",
-  "description": "EV routing in Google Maps (battery, charge curves, EV plugs, DC preconditioning) and Apple Maps (CarPlay, with the CarPlay Identity mod). Built for E-GMP; other EVs learn.",
+  "description": "EV routing in Google Maps (battery, charge curves, EV plugs, DC preconditioning) and Apple Maps (CarPlay, with the Wireless or CarPlay Identity mod). Built for E-GMP; other EVs learn.",
   "requires": [
     {
       "id": "carplay-identity",

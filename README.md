@@ -23,9 +23,10 @@ mod's CarPlay half ([`carplay/`](carplay/README.md)).
 > and the CarPlay half plans with what the Android Auto half learns about the car
 > ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)). It replaces
 > `egmp-carplay-ev-routing` and `egmp-aa-ev-standalone`: on HMG-API 2.0 the catalogue offers
-> it to those mods' owners and swaps them, their settings carried over (for the CarPlay mod
-> that also takes its author's signed handover). Installed by hand from USB, remove the old
-> mod first (they never run together). `carplay/` still builds the CarPlay mod alone, too.
+> it to those mods' owners and swaps them, their settings carried over (the CarPlay
+> mod's author has signed that over: `hmgapi-mod/key-handover.json`). Installed by hand from
+> USB, remove the old mod first (they never run together). `carplay/` still builds the CarPlay
+> mod alone, too.
 
 The rest of this page is the Android Auto mod's; the CarPlay mod's own page is
 [carplay/README.md](carplay/README.md).
