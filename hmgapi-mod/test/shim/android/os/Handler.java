@@ -26,6 +26,12 @@ public class Handler {
         return true;
     }
 
+    public final void removeCallbacks(Runnable r) {
+        while (delayed.remove(r)) {
+            // each time it was posted
+        }
+    }
+
     /** what was waiting, as if its time had come; not what that posts in turn */
     public static void runDelayed() {
         List<Runnable> due = new ArrayList<Runnable>(delayed);
