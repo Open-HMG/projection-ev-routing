@@ -9,6 +9,10 @@ public final class ProducerHost {
         int capacity=77400,energy=0xffff,climate=10,heater=0;
         long clock=1000000000L;
         Car(String profile,int override) throws Exception {super(null,profile,override);}
+        Car(String profile,int override,boolean learned) throws Exception {super(null,profile,override,learned);}
+        /** the iPhone asks for the status, as AppProvider starts it; then each poll after that many seconds */
+        void begin(Relay r){startSession(RelayState.read(r,wantsConsumption()));}
+        void next(Relay r,int seconds){clock+=seconds*1000000000L;refresh(r);}
         long now(){return clock;}
         /** a poll this many seconds after the last one */
         Snapshot after(int seconds) throws Exception {clock+=seconds*1000000000L;return poll();}
@@ -23,6 +27,23 @@ public final class ProducerHost {
                 default:return 5;
             }
         }
+    }
+    /** the relay service, as far as the CarPlay half asks it */
+    static final class Relay implements RelayState.Transport {
+        final java.util.Map<String,String> values=new java.util.HashMap<String,String>();
+        boolean down;
+        /** requests for the consumption */
+        int asked;
+        public String exchange(String request) throws Exception {
+            if(down)throw new java.io.IOException("connection refused");
+            String key=request.substring(4);if(key.equals("consumption"))asked++;
+            return "ok "+values.get(key);
+        }
+    }
+    /** the ten consumption values a status has */
+    static double[] ten(VehicleSource.Snapshot s) throws Exception {
+        JSONArray a=new JSONObject(new String(s.consumption,"UTF-8")).getJSONObject("vehicle_parameters").getJSONArray("vehicle_consumption_values_wh_per_m");
+        double[] v=new double[a.length()];check(v.length==10,"ten values");for(int i=0;i<10;i++)v[i]=a.getDouble(i);return v;
     }
     /** the auxiliary power a status has */
     static double co(VehicleSource.Snapshot s) throws Exception {return new JSONObject(new String(s.consumption,"UTF-8")).getJSONObject("vehicle_parameters").getDouble("vehicle_auxiliary_power_w");}
@@ -168,6 +189,100 @@ public final class ProducerHost {
                 check(m.length()==n.length(),k);for(int i=0;i<m.length();i++)check(Math.abs(m.getDouble(i)-n.getDouble(i))<=1,"scaling gives the bundled "+wh+" Wh variant: "+k);
             }
         }
-        System.out.println("PASS producer fixtures, compiled capacity-profile selection, Hyundai SOC flooring, auxiliary averaging and hysteresis, the contracts from the learned model, and subscription lifecycle");
+        // the learned consumption: the ten values, and what may change them during a session
+        JSONArray bundledValues=p.getJSONObject("consumption_contract").getJSONObject("vehicle_parameters").getJSONArray("vehicle_consumption_values_wh_per_m");
+        Car plain=new Car(profile,0);plain.startSession(null);byte[] today=plain.poll().consumption;
+        Relay relay=new Relay();relay.values.put("capacity_wh","-");relay.values.put("dc_curve","-");relay.values.put("consumption","1 - 0 0.0 15");
+        Car mild=new Car(profile,0);mild.begin(relay);
+        check(Arrays.equals(mild.poll().consumption,today) && mild.consumptionContract().equals(plain.consumptionContract()),"nothing learned and mild: byte for byte what was sent before");
+        while(mild.takeBatterySelectionEvent()!=null){}
+        // learned: the factor, kept for the session
+        relay.values.put("consumption","1 203.2 41 0.0 15");
+        mild.next(relay,10);check(mild.consumptionFactor()==1 && Arrays.equals(mild.poll().consumption,today),"learned during the session: not used in it");
+        mild.begin(relay);double[] now=ten(mild.poll());
+        check(Math.abs(mild.consumptionFactor()-0.9811)<0.0002,"... from the next one: "+mild.consumptionFactor());
+        for(int i=0;i<10;i++)check(Math.abs(now[i]-bundledValues.getDouble(i)*mild.consumptionFactor())<0.00001,"every value times the factor");
+        check(mild.takeBatterySelectionEvent().indexOf("consumption: the profile's x 0.981 (41 highway stretches")==0 && mild.takeBatterySelectionEvent()==null,"... logged once");
+        JSONObject rest=new JSONObject(new String(mild.poll().consumption,"UTF-8")).getJSONObject("vehicle_parameters");
+        check(rest.getDouble("vehicle_altitude_gain_consumption_wh_per_m")==6.35 && rest.getDouble("vehicle_auxiliary_power_w")==400 && rest.length()==4,"altitude and auxiliary as before");
+        // the cold: once freely in the first two minutes, then in big steps and seldom
+        Car winter=new Car(profile,0);relay.values.put("consumption","1 203.2 41 45.9 -7");winter.begin(relay);
+        check(winter.coldWhPerKm()==45.9 && Math.abs(ten(winter.poll())[5]-(0.1721*winter.consumptionFactor()+0.0459))<0.00002,"the last drive's cold at the start, on top of the factor");
+        relay.values.put("consumption","1 203.2 41 0.0 -");winter.next(relay,10);check(winter.coldWhPerKm()==45.9,"no temperature yet: the cold stays");
+        relay.values.put("consumption","1 210.0 60 40.0 -5");winter.next(relay,50);
+        check(winter.coldWhPerKm()==40 && Math.abs(winter.consumptionFactor()-0.9811)<0.0002,"today's temperature in the first two minutes: taken, the factor stays");
+        relay.values.put("consumption","1 210.0 60 37.0 -4");winter.next(relay,20);check(winter.coldWhPerKm()==40,"... once only");
+        String moved=null;for(String e;(e=winter.takeBatterySelectionEvent())!=null;)moved=e;
+        check(moved!=null && moved.equals("consumption: the profile's x 0.981 (41 highway stretches, 203.2 Wh/km at 100 to 140 km/h), cold +40.0 Wh/km at -5 C"),"the log says what the session's factor came from, not what is learned by now: "+moved);
+        relay.values.put("consumption","1 210.0 60 60.0 -9");for(int s=0;s<840;s+=10)winter.next(relay,10);
+        check(winter.coldWhPerKm()==40,"a big step held for 15 minutes after the last change");
+        for(int s=0;s<120;s+=10)winter.next(relay,10);check(winter.coldWhPerKm()==60,"... then taken");
+        relay.values.put("consumption","1 210.0 60 45.4 -7");for(int s=0;s<3600;s+=10)winter.next(relay,10);
+        check(winter.coldWhPerKm()==60,"14.6 Wh/km: never");
+        relay.values.put("consumption","1 210.0 60 45.3 -7");for(int s=0;s<120;s+=10)winter.next(relay,10);
+        check(winter.coldWhPerKm()==45.3,"14.7 Wh/km: taken");
+        int before=relay.asked;for(int s=0;s<600;s+=10)winter.next(relay,10);
+        check(relay.asked-before==10,"the relay is asked about the cold once a minute: "+(relay.asked-before));
+        // after two minutes a small change isn't free, used or not
+        Car steady=new Car(profile,0);relay.values.put("consumption","1 - 0 10.0 5");steady.begin(relay);
+        for(int s=0;s<130;s+=10)steady.next(relay,10);relay.values.put("consumption","1 - 0 14.0 4");for(int s=0;s<3600;s+=10)steady.next(relay,10);
+        check(steady.coldWhPerKm()==10,"a small change after two minutes: never");
+        // cold, then mild again: the very bytes from before, not the values computed anew
+        relay.values.put("consumption","1 - 0 0.0 15");steady.begin(relay);
+        check(steady.coldWhPerKm()==0 && Arrays.equals(steady.poll().consumption,today),"mild again in the next session: byte for byte as before");
+        // a temperature that comes late counts as the session's first, whenever it does
+        Car late=new Car(profile,0);relay.values.put("consumption","1 - 0 0.0 -");late.begin(relay);
+        for(int s=0;s<300;s+=10)late.next(relay,10);relay.values.put("consumption","1 - 0 45.9 -7");for(int s=0;s<60;s+=10)late.next(relay,10);
+        check(late.coldWhPerKm()==45.9 && late.consumptionFactor()==1,"the first temperature after five minutes: taken");
+        // the last drive's cold, no temperature yet, then today's after the two minutes: that one is the first
+        for(double real:new double[]{47.6,11}){
+            Car stale=new Car(profile,0);relay.values.put("consumption","1 - 0 0.0 15");stale.begin(relay);
+            stale.next(relay,10);relay.values.put("consumption","1 - 0 0.0 -");for(int s=0;s<110;s+=10)stale.next(relay,10);
+            relay.values.put("consumption","1 - 0 "+real+" -7");for(int s=0;s<70;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"today's cold after a stored one, late: taken, "+real);
+            relay.values.put("consumption","1 - 0 "+(real+5)+" -8");for(int s=0;s<3600;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"... and the rules hold from there");
+            // Google's app started again mid-drive: no temperature for a moment, but the cold in use is today's
+            relay.values.put("consumption","1 - 0 0.0 -");for(int s=0;s<60;s+=10)stale.next(relay,10);
+            relay.values.put("consumption","1 - 0 "+(real+5)+" -8");for(int s=0;s<3600;s+=10)stale.next(relay,10);
+            check(stale.coldWhPerKm()==real,"... also after a value without a temperature");
+        }
+        // values that can't be right
+        Car wrong=new Car(profile,0);relay.values.put("consumption","1 203.2 41 271 -40");wrong.begin(relay);
+        check(Arrays.equals(wrong.poll().consumption,today) && wrong.takeBatterySelectionEvent()!=null,"a cold out of range: refused whole, the profile's values");
+        String said=null;for(String e;(e=wrong.takeBatterySelectionEvent())!=null;)said=e;
+        check(said!=null && said.indexOf("learned consumption not used")==0,"... logged: "+said);
+        for(int s=0;s<100;s+=10)wrong.next(relay,10);check(wrong.takeBatterySelectionEvent()==null,"... once");
+        relay.values.put("consumption","1 203.2 41 0.0 15");wrong.next(relay,10);check(wrong.consumptionFactor()<1,"... and a good one is still taken after it");
+        // the setting off: nothing asked, nothing changed
+        Car off=new Car(profile,0,false);relay.asked=0;off.begin(relay);for(int s=0;s<600;s+=10)off.next(relay,10);
+        check(Arrays.equals(off.poll().consumption,today) && relay.asked==0,"carplay_learned_consumption off: today's bytes, the relay isn't asked for it");
+        off.startSession(new RelayState.Learned(null,null,"1 203.2 41 45.9 -7",true));
+        check(Arrays.equals(off.poll().consumption,today) && off.consumptionFactor()==1,"... and not taken if handed one");
+        // a relay that isn't up yet: asked at each poll until it answers, then left alone
+        Car boot=new Car(profile,0);relay.down=true;boot.begin(relay);check(boot.poll().values[1]==77400,"no relay: the profile meanwhile");
+        relay.values.put("capacity_wh","62943 1");relay.values.put("dc_curve",dc);
+        for(int i=0;i<5;i++)boot.next(relay,10);check(boot.batterySelection().indexOf("bms_")==0,"... still down");
+        relay.down=false;boot.next(relay,10);
+        check(boot.batterySelection().equals("learned_capacity_62943") && boot.consumptionFactor()<1 && boot.poll().values[1]==62943,"... up: the learned values, at the next poll");
+        relay.values.put("capacity_wh","70000 1");relay.values.put("dc_curve",dc.replace("62943:","70000:"));
+        for(int i=0;i<60;i++)boot.next(relay,10);check(boot.batterySelection().equals("learned_capacity_62943"),"... and then fixed for the session");
+        boot.begin(relay);check(boot.batterySelection().equals("learned_capacity_70000"),"... the next session reads again");
+        // a relay that has none answered: nothing changes later in this session
+        Car first=new Car(profile,0);relay.values.put("capacity_wh","-");first.begin(relay);first.poll();
+        relay.values.put("capacity_wh","70000 1");for(int i=0;i<60;i++)first.next(relay,10);
+        check(first.batterySelection().indexOf("bms_")==0,"nothing learned at the start: the profile for the session");
+        // a capacity and a curve read around a change don't fit: asked again, logged once
+        Car torn=new Car(profile,0);relay.values.put("capacity_wh","62943 1");torn.begin(relay);
+        check(torn.takeBatterySelectionEvent().indexOf("learned values not used")==0,"a curve of another capacity: not used");
+        torn.next(relay,10);while((said=torn.takeBatterySelectionEvent())!=null)check(said.indexOf("not used")<0,"... logged once");
+        relay.values.put("dc_curve",dc);torn.next(relay,10);check(torn.batterySelection().equals("learned_capacity_62943"),"... taken once they fit");
+        // what the EV log is told
+        VehicleSource.Snapshot sent=boot.poll();
+        check(RelayState.statusLine(0,sent.values,sent.auxiliaryW,0.98114,45.9,21000).equals("tell carplay 0 50000 "+sent.values[2]+" 70000 206 "+Math.round(sent.auxiliaryW)+" 0.981 45.9 21000"),"the log's line: "+RelayState.statusLine(0,sent.values,sent.auxiliaryW,0.98114,45.9,21000));
+        VehicleSource.Snapshot blind=VehicleSource.encode(0,77400,ch,co,null,null,Integer.valueOf(400),false);
+        check(RelayState.statusLine(-3,blind.values,blind.auxiliaryW,1,0,-1).equals("tell carplay -3 -1 -1 77400 -1 400 1.0 0.0 -1"),"... without charge and range: "+RelayState.statusLine(-3,blind.values,blind.auxiliaryW,1,0,-1));
+        relay.down=true;RelayState.tell(relay,"tell carplay 0");
+        System.out.println("PASS producer fixtures, compiled capacity-profile selection, Hyundai SOC flooring, auxiliary averaging and hysteresis, the contracts from the learned model, the learned consumption, and subscription lifecycle");
     }
 }

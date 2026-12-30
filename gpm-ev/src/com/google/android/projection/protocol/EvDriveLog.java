@@ -123,6 +123,11 @@ public final class EvDriveLog {
         "precond_wait",
         "pwr_motor_raw", "pwr_compressor_raw", "pwr_other_ecu_raw", "batt_comp_pwr_raw",
         "can_db_gen",
+        // whose route the nav_* and precond_* columns are, and what the CarPlay half last
+        // sent the iPhone (setCarPlay): HMG-API build only
+        "precond_src",
+        "cp_result", "cp_soc_pct", "cp_energy_wh", "cp_capacity_wh", "cp_range_km",
+        "cp_aux_w", "cp_road_factor", "cp_cold_wh_per_km", "cp_arrival_wh",
     };
 
     /** rows go to files in GPM's own folder (EvLogger) */
@@ -161,6 +166,48 @@ public final class EvDriveLog {
 
     static int output() {
         return sOutput;
+    }
+
+    /** cp_result ... cp_arrival_wh, as the CarPlay half tells them (RelayState.statusLine there) */
+    static final int CARPLAY_VALUES = 9;
+    /** the status goes out every 10 s and is asked for as often: after this it is over */
+    static final long CARPLAY_MAX_AGE_MS = 30000;
+    private static float[] sCarPlay;     // CARPLAY_LOCK
+    private static long sCarPlayAt;      // CARPLAY_LOCK
+    private static final Object CARPLAY_LOCK = new Object();
+
+    /**
+     * The status the CarPlay half last sent the iPhone: result, charge in 0.001 %, energy Wh,
+     * capacity Wh, range km, auxiliary W, road factor, cold Wh/km, energy on arrival Wh; -1
+     * for one it doesn't know (never the result). atMs: when, elapsedRealtime. Any thread.
+     */
+    static void setCarPlay(float[] v, long atMs) {
+        if (v == null || v.length != CARPLAY_VALUES) {
+            return;
+        }
+        synchronized (CARPLAY_LOCK) {
+            sCarPlay = v.clone();
+            sCarPlayAt = atMs;
+        }
+    }
+
+    /** The cp_* columns now: all null when nothing was told within CARPLAY_MAX_AGE_MS. */
+    private static Object[] carPlay(long now) {
+        float[] v;
+        synchronized (CARPLAY_LOCK) {
+            v = sCarPlay == null || now - sCarPlayAt > CARPLAY_MAX_AGE_MS ? null : sCarPlay;
+        }
+        Object[] o = new Object[CARPLAY_VALUES];
+        for (int i = 0; v != null && i < o.length; i++) {
+            if (i == 0) {
+                o[i] = Integer.valueOf(Math.round(v[i]));
+            } else if (v[i] >= 0) {
+                o[i] = i == 1 ? round1(v[i] / 1000f)
+                        : i == 6 ? Float.valueOf(Math.round(v[i] * 1000f) / 1000f)
+                        : i == 7 ? round1(v[i]) : (Object) Integer.valueOf(Math.round(v[i]));
+            }
+        }
+        return o;
     }
 
     // ---- entry points (any thread, never throw) ----------------------------------
@@ -495,6 +542,11 @@ public final class EvDriveLog {
         }
         int gen = CanDb.generation();
         v[i++] = gen >= 0 ? Integer.valueOf(gen) : null;
+        String src = Precond.source();
+        v[i++] = src.length() > 0 ? src : null;
+        for (Object o : carPlay(now)) {
+            v[i++] = o;
+        }
         if (i != v.length) {
             throw new IllegalStateException("log row has " + i + " values for "
                     + v.length + " columns");

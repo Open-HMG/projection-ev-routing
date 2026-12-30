@@ -14,7 +14,9 @@
 #  - LearnedBackupTest: the learned values' backup text, its checks, and what a restore
 #    may change; learned-test.sh: the same through the offload script, drive and all
 #  - ContractTest: Apple's charging contract from the 4.1 curve Google gets (the CarPlay
-#    half's ModelContracts) against the CarPlay half's hand-made profiles
+#    half's ModelContracts) against the CarPlay half's hand-made profiles, and its consumption
+#    values from what the Android Auto half learned
+#  - PlugsTest: the ev_connectors setting's plugs in the CarPlay identification API's numbers
 #  - SitesCheckTest: NativeCheck with the relocatable recipe HMG-API resolved
 #  - recipe-test.sh: tools/mkrecipe.py and NativeCheck on synthetic libraries
 #  - sites-test.sh: recipes/ev-sensor.sites by HMG-API's SiteFind on a stock library
@@ -50,7 +52,8 @@ javac -nowarn -d "$OUT/classes" -cp "$ANDROID_JAR:$RT:$CLIENT" \
     hmgapi-mod/test/ModTest.java hmgapi-mod/test/CanDbTest.java hmgapi-mod/test/SocCurveTest.java hmgapi-mod/test/WinterTest.java hmgapi-mod/test/NativeCheckTest.java hmgapi-mod/test/SitesCheckTest.java hmgapi-mod/test/PrecondConfigTest.java hmgapi-mod/test/PrecondRouteTest.java hmgapi-mod/test/SharedStateTest.java \
     hmgapi-mod/test/LearnedBackupTest.java hmgapi-mod/test/shim/android/app/ActivityThread.java \
     hmgapi-mod/service/src/dev/egmp/aaev/RelayService.java hmgapi-mod/test/RelayTest.java \
-    carplay/src/java/org/egmp/carplay/ev/app/ModelContracts.java hmgapi-mod/test/ContractTest.java
+    carplay/src/java/org/egmp/carplay/ev/app/ModelContracts.java carplay/src/java/org/egmp/carplay/ev/app/RelayState.java hmgapi-mod/test/ContractTest.java \
+    carplay/src/java/org/egmp/carplay/ev/Plugs.java hmgapi-mod/test/PlugsTest.java
 CP="$REPO/$OUT/classes:$RT:$CLIENT:$ANDROID_JAR"
 # from gpm-ev/, where egmp's tests find ../tools/evlog_schema.json
 for t in PrecondTest PrecondConfigTest PrecondRouteTest SenderRowTest EvLogTest ScaleTest RoadLearnTest ChargeLearnTest ModTest CanDbTest SocCurveTest WinterTest SharedStateTest LearnedBackupTest ChargerAheadTest; do
@@ -63,6 +66,7 @@ java -cp "$CP" dev.egmp.aaev.RelayTest
 javac -nowarn -cp "$CP" -d "$OUT/accepted" hmgapi-mod/test/accepted/*.java
 java -cp "$OUT/accepted:$CP" dev.egmp.aaev.AcceptedSocketTest
 java -cp "$CP" com.google.android.projection.protocol.ContractTest
+java -cp "$CP" org.egmp.carplay.ev.PlugsTest
 java -cp "$CP" com.google.android.projection.protocol.SitesCheckTest hmgapi-mod/recipes/ev-sensor.sites
 CP="$CP" sh hmgapi-mod/test/recipe-test.sh
 sh hmgapi-mod/test/sites-test.sh

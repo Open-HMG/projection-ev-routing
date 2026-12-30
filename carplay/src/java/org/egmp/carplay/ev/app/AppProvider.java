@@ -12,8 +12,6 @@ public final class AppProvider {
     private final LoadedApp app;
     private final Object service;
     private final VehicleSource source;
-    /** carplay_learned_consumption: nothing takes it yet */
-    private final boolean learnedConsumption;
     private final Subscription subscription=new Subscription();
     private IIap2Service binder;
     private Thread worker;
@@ -29,7 +27,7 @@ public final class AppProvider {
         }
     };
     private AppProvider(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh,boolean learnedConsumption) throws Exception {
-        this.mod=mod;this.app=app;this.service=service;this.learnedConsumption=learnedConsumption;source=new VehicleSource(service,profile,batteryCapacityOverrideWh);
+        this.mod=mod;this.app=app;this.service=service;source=new VehicleSource(service,profile,batteryCapacityOverrideWh,learnedConsumption);
     }
     /** learnedConsumption: the carplay_learned_consumption setting; nextStop: precond_carplay, "off", "watch" or "on" */
     public static synchronized void start(ModContext mod,LoadedApp app,Object service,String profile,int batteryCapacityOverrideWh,boolean learnedConsumption,String nextStop) throws Throwable {
@@ -54,21 +52,24 @@ public final class AppProvider {
         if(worker!=null)worker.interrupt();workerToken=token;
         worker=new Thread(new Runnable(){public void run(){
             try {
-                // the Android Auto half's learned capacity and DC curve, fixed until the phone asks again, and no old auxiliary samples
-                // (its selection event is logged with the first status)
-                source.startSession(RelayState.read(RelayState.LOCAL_SOCKET));
+                // the Android Auto half's learned capacity, DC curve and consumption, fixed until the phone asks again
+                // (but for the cold), and no old auxiliary samples (the events are logged with the first status)
+                source.startSession(RelayState.read(RelayState.LOCAL_SOCKET,source.wantsConsumption()));
                 while(subscription.current(token) && mod.enabled()){
                     try {
                         VehicleSource.Snapshot snapshot=source.poll();
                         logBattery();
                         Object lock=Points.get(app.classLoader,"iap2.service.native_lock",null);
+                        int rc;
                         synchronized(lock){
                             if(!subscription.current(token) || !mod.enabled())return;
                             long handle=((Number)Points.get(app.classLoader,"iap2.service.native_handle",null)).longValue();
-                            int rc=NativeBridge.send(handle,snapshot.values,snapshot.charging,snapshot.consumption);
+                            rc=NativeBridge.send(handle,snapshot.values,snapshot.charging,snapshot.consumption);
                             mod.log(statusLine(rc,snapshot));
                         }
                         lastFailure=null;
+                        // for the EV log, with the lock let go: the relay may be slow
+                        RelayState.tell(RelayState.LOCAL_SOCKET,RelayState.statusLine(rc,snapshot.values,snapshot.auxiliaryW,source.consumptionFactor(),source.coldWhPerKm(),NextStop.arrivalWh()));
                     } catch(Throwable error){
                         String message=message(error);
                         if(!message.equals(lastFailure)){
@@ -77,6 +78,7 @@ public final class AppProvider {
                         }
                     }
                     Thread.sleep(10000);
+                    source.refresh(RelayState.LOCAL_SOCKET);
                 }
             } catch(InterruptedException ended){Thread.currentThread().interrupt();}
         }},"CarPlayEV");worker.setDaemon(true);worker.start();

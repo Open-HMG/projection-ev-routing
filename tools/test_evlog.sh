@@ -83,6 +83,21 @@ $PY tools/evlog.py check "$T/v3.csv" > /dev/null; rc=$?
 set -e
 [ "$rc" = 2 ] || fail "unknown format version accepted"
 
+# 2c. The CarPlay columns (0.9): kept with good values, blanked with bad ones, and
+#     a log from before them (the sample) isn't touched (1.). Every wait code passes.
+{ printf '# egmp-aa-ev-log v2\n# date=2026-12-30\n# period_s=5\n'
+  printf 't_s,precond_wait,can_db_gen,precond_src,cp_result,cp_soc_pct,cp_energy_wh,cp_capacity_wh,cp_range_km,cp_aux_w,cp_road_factor,cp_cold_wh_per_km,cp_arrival_wh\n'
+  printf '0,,2,,,,,,,,,,\n5,,2,cp,0,74.0,57300,77400,312,325,0.981,45.9,21000\n10,,2,aa,-3,,,77400,,400,1.0,0.0,\n'
+  t=15; for w in too_far rerouting old_data settings_unreadable refused_warm refused_hand refused_timeout refused_permission refused relay_down; do
+      printf '%s,%s,2,cp,,,,,,,,,\n' $t $w; t=$((t + 5)); done
+} > "$T/cp.csv"
+$PY tools/evlog.py check "$T/cp.csv" > "$T/check_cp.txt" || { cat "$T/check_cp.txt"; fail "CarPlay columns not clean"; }
+$PY tools/evlog.py clean "$T/cp.csv" "$T/cp.clean.csv" > /dev/null
+cmp -s "$T/cp.csv" "$T/cp.clean.csv" || fail "cleaning the CarPlay columns changed them"
+sed 's/,2,cp,0,74.0,/,2,iPhone of Pat,ok,74.0,/' "$T/cp.csv" > "$T/cpbad.csv"
+$PY tools/evlog.py clean "$T/cpbad.csv" "$T/cpbad.clean.csv" > /dev/null
+grep -q "^5,,2,,,74.0,57300," "$T/cpbad.clean.csv" || fail "bad CarPlay values not blanked"
+
 # 3. Unusable files.
 printf 't_s,lat\n1,43.1\n' > "$T/nomagic.csv"
 set +e

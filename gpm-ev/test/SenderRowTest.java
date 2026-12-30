@@ -75,6 +75,37 @@ public final class SenderRowTest {
             throw new AssertionError("schema does not accept " + EvDriveLog.MAGIC);
         }
         pass++;
+        // what the CarPlay half told (setCarPlay): the last columns, empty until then, for what
+        // it doesn't know (-1), and 30 s after
+        int cp = java.util.Arrays.asList(EvDriveLog.COLUMNS).indexOf("cp_result");
+        String names = "precond_src,cp_result,cp_soc_pct,cp_energy_wh,cp_capacity_wh,cp_range_km,"
+                + "cp_aux_w,cp_road_factor,cp_cold_wh_per_km,cp_arrival_wh";
+        if (!String.join(",", EvDriveLog.COLUMNS).endsWith(",can_db_gen," + names)) {
+            throw new AssertionError("the new columns aren't the last ones");
+        }
+        long t3 = t0 + 7000L + EvDriveLog.GAP_MS + 8000L;
+        String none = ",,,,,,,,,\n";
+        if (!EvLogger.csvRow(EvDriveLog.buildRow(t3)).endsWith(none)) {
+            throw new AssertionError("CarPlay columns without CarPlay");
+        }
+        EvDriveLog.setCarPlay(new float[] {0, 74000, 57300, 77400, 312, 325, 0.981f, 45.9f, -1}, t3);
+        String told = EvLogger.csvRow(EvDriveLog.buildRow(t3 + 30000));
+        if (!told.endsWith(",0,74.0,57300,77400,312,325,0.981,45.9,\n")) {
+            throw new AssertionError("CarPlay columns: " + told);
+        }
+        if (!EvLogger.csvRow(EvDriveLog.buildRow(t3 + 30001)).endsWith(none)) {
+            throw new AssertionError("CarPlay columns after 30 s");
+        }
+        EvDriveLog.setCarPlay(new float[] {-3, -1, -1, 77400, -1, 400, 1, 0, 21000}, t3);
+        told = EvLogger.csvRow(EvDriveLog.buildRow(t3));
+        if (!told.endsWith(",-3,,,77400,,400,1.0,0.0,21000\n")) {
+            throw new AssertionError("CarPlay columns, a refused status: " + told);
+        }
+        EvDriveLog.setCarPlay(new float[] {0, 1}, t3 + 1000);
+        if (EvDriveLog.buildRow(t3)[cp] == null || EvDriveLog.CARPLAY_VALUES != EvDriveLog.COLUMNS.length - cp) {
+            throw new AssertionError("a line of another length took the place of a good one");
+        }
+        pass++;
         // "USB drive only": the rows go to the system log (EvUsbFeed), the header block
         // first and again after a minute; with no output, nothing is logged at all
         java.io.PrintStream real = System.out;

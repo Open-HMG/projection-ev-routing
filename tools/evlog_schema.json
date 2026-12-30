@@ -213,7 +213,7 @@
     {
       "name": "nav_active",
       "type": "bool",
-      "desc": "Android Auto navigation active (0/1)"
+      "desc": "phone navigation active (0/1): Android Auto's, or the phone precond_src names"
     },
     {
       "name": "nav_rem_m",
@@ -369,7 +369,7 @@
       "name": "precond_wait",
       "type": "string",
       "pattern": "^[a-z_]{1,24}(:-?[0-9]{1,6})?$",
-      "desc": "why battery preconditioning is waiting, a code (no_distance, at_charger, too_far, start_limit, journal, status_unreadable, hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified); empty when not waiting"
+      "desc": "why battery preconditioning is waiting, a code (no_distance, at_charger, too_far, start_limit, journal, status_unreadable, hands_off, setting_off:<value>, not_ready:<value>, indicator:<value>, not_verified, rerouting, old_data, settings_unreadable, refused_warm, refused_hand, refused_timeout, refused_permission, refused, relay_down); empty when not waiting"
     },
     {
       "name": "pwr_motor_raw",
@@ -395,6 +395,57 @@
       "name": "can_db_gen",
       "type": "int",
       "desc": "the car's CAN database generation (HMG-API framework.HevService.canDbGeneration): 2 on E-GMP, below 2 the older signals; blank while not known"
+    },
+    {
+      "name": "precond_src",
+      "type": "string",
+      "pattern": "^(aa|cp)$",
+      "desc": "whose route the nav_* and precond_* columns are: aa (Google Maps) or cp (Apple Maps); empty without a route"
+    },
+    {
+      "name": "cp_result",
+      "type": "int",
+      "desc": "CarPlay: the car's answer to the last EV status sent to the iPhone (0 = sent); all cp_* are empty when none was sent in the last 30 s"
+    },
+    {
+      "name": "cp_soc_pct",
+      "type": "number",
+      "desc": "CarPlay: charge sent to Apple Maps, %"
+    },
+    {
+      "name": "cp_energy_wh",
+      "type": "number",
+      "desc": "CarPlay: current energy sent to Apple Maps, Wh"
+    },
+    {
+      "name": "cp_capacity_wh",
+      "type": "number",
+      "desc": "CarPlay: capacity sent to Apple Maps, Wh"
+    },
+    {
+      "name": "cp_range_km",
+      "type": "number",
+      "desc": "CarPlay: range sent to Apple Maps, km"
+    },
+    {
+      "name": "cp_aux_w",
+      "type": "number",
+      "desc": "CarPlay: auxiliary power sent to Apple Maps, W"
+    },
+    {
+      "name": "cp_road_factor",
+      "type": "number",
+      "desc": "CarPlay: what the profile's ten consumption values were multiplied by (learned; 1 = as bundled)"
+    },
+    {
+      "name": "cp_cold_wh_per_km",
+      "type": "number",
+      "desc": "CarPlay: what was added to those values for the cold, Wh/km"
+    },
+    {
+      "name": "cp_arrival_wh",
+      "type": "number",
+      "desc": "CarPlay: the battery energy Apple Maps expects on arrival at the next stop, Wh; only with \"Precondition the battery for Apple Maps\" on Watch only or On, empty otherwise"
     },
     {
       "name": "pack_max_c",

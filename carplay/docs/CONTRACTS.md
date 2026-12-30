@@ -17,7 +17,7 @@ IDs are JSON integers shared across profiles, not vehicle identifiers. Preserve 
 |---|---|---|
 | vehicle_energy_axis_wh | 11 numbers, Wh | Increasing battery-energy breakpoints. |
 | vehicle_charge_axis_w | 11 numbers, W | Charging power at the corresponding energy point. |
-| energy_w_per_h | 21 numbers | Physical meaning and interpolation are unresolved. |
+| energy_w_per_h | 21 numbers | Physical meaning and interpolation are unresolved. A Taycan's (see below). |
 | efficiency_factor | Number, dimensionless | 0.95 in the profiles; precise application is unresolved. |
 
 Energy and charging-power arrays pair by index. The reference energy axis spans 0–77400 Wh. The checked-in capacity variants pre-scale `vehicle_energy_axis_wh` and the separate 21-entry `energy_w_per_h` sequence; charging power is unchanged. Runtime selects one prepared variant by the BMS nominal capacity; only for a capacity without one does it scale the nearest, by the same rule. The precise meaning of `energy_w_per_h` remains unresolved, so this capacity-relative treatment is experimental.
@@ -41,11 +41,19 @@ The bundled Ioniq 5 charging object:
 | vehicle_parameters field | Shape / units | Meaning |
 |---|---|---|
 | vehicle_auxiliary_power_w | Number, W | Time-based auxiliary load; 400 W startup default, replaced by live or retained power. See [Live data](LIVE-DATA.md). |
-| vehicle_consumption_values_wh_per_m | 10 numbers, Wh/m | Distance-based coefficients; index-selection rules are unresolved. |
+| vehicle_consumption_values_wh_per_m | 10 numbers, Wh/m | Distance-based coefficients, probably by speed (see below). |
 | vehicle_altitude_gain_consumption_wh_per_m | Number, Wh/vertical m | Ascent coefficient. Profiles hold 6.42 (copied); 6.35 is sent, from the Android Auto half's model (see below). |
 | vehicle_altitude_loss_consumption_wh_per_m | Number, Wh/vertical m | Descent coefficient; retain the positive value. Profiles hold 4.33 (copied); 5.63 is sent (see below). Apple's precise application is unresolved. |
 
-For scale, 0.2254 Wh/m equals 225.4 Wh/km; a 400 W load over one hour uses 400 Wh. These conversions do not specify Apple's complete routing formula. The ten consumption positions have no verified speed-bin, temperature or city/highway mapping.
+For scale, 0.2254 Wh/m equals 225.4 Wh/km; a 400 W load over one hour uses 400 Wh. These conversions do not specify Apple's complete routing formula.
+
+### Whose the numbers are, and what the ten positions seem to be
+
+The ten consumption values and the 21 `energy_w_per_h` numbers of the bundled Ioniq 5 profile (and the EV6's, copied from it) aren't Hyundai's. They are, number for number, those [augard/evmaps](https://github.com/augard/evmaps) has for a Porsche Taycan (`KiaMaps/Core/Vehicle/PorscheParameters.swift`). The Ioniq 6's consumption values are the same ones × 0.87. Nothing in them was measured on an E-GMP car.
+
+[xwtk/projection.ev-routing](https://github.com/xwtk/projection.ev-routing) (GPL-3.0) documents the ten positions as constant speeds: 27, 45, 60, 75, 90, 100, 110, 120, 130 and 140 km/h. By its own account the first is only known to be about 25 to 30, and the last two are inferred, not measured. Credit for this finding is theirs; no code or tables were taken from it. We haven't confirmed it with an iPhone. What we have ourselves fits it: read that way, the values from 100 km/h up are within about 7 % of our own model for the Ioniq 5, which was fitted to logs.
+
+We use it for one thing: the last five values, as 100 to 140 km/h, are what a car's learned highway consumption is compared with. All ten then move by the same factor, so a wrong speed for a position would make that factor somewhat wrong, but not the shape of the values.
 
 The bundled Ioniq 5 consumption object, before runtime auxiliary replacement:
 
@@ -73,9 +81,11 @@ In the combined mod (`egmp-aa-ev`, [#42](https://github.com/Open-HMG/projection-
 | current energy (status) | the BMS available energy (HEV `0x31`) | instead of SOC × capacity; the capacity is the learned usable one (relay `capacity_wh`) |
 | `vehicle_altitude_gain_consumption_wh_per_m` | m g / 3600 × (1 + 0.06) = 6.35 | the model's mass (2,200 kg) and drivetrain loss (6 % of wheel power) |
 | `vehicle_altitude_loss_consumption_wh_per_m` | m g / 3600 × (1 − 0.06) = 5.63 | the same, for regen; the copied 4.33 assumed far less back. **Needs a hilly route to check.** |
-| `vehicle_consumption_values_wh_per_m` | unchanged (the profile's) | their positions' meaning is unresolved: road load, the learned scale and the cold penalty aren't mapped until it is |
+| `vehicle_consumption_values_wh_per_m` | the profile's × a factor (0.90–1.30) + the cold's Wh/km | relay `consumption`: this car's learned highway level, and the cold penalty Google Maps gets ([ENERGY-MODEL.md](../../docs/ENERGY-MODEL.md), "What Apple Maps gets from it"). Setting `carplay_learned_consumption` |
 
-The contracts are fixed for the session, as the Android Auto half does, so Maps doesn't re-plan for a learned change mid-route. With nothing learned yet (or without the combined mod's relay), the bundled profiles are used exactly as before. At 77.4 kWh the generated Ioniq 5 contract matches the hand-made one except the 53–80 % plateau: 135 kW from the Android Auto half's field data against 160 kW (10→80 % on a 350 kW charger: 19.0 min against 17.4; `hmgapi-mod/test/ContractTest.java`). The EV6 and Ioniq 6 get the same model as the Android Auto half sends Google for them, instead of their copied values.
+The relay's `consumption` is `1 <level|-> <n> <coldAdd> <tempC|->`: a format number, the learned Wh/km at 100 to 140 km/h (`-` with nothing learned), the stretches it is the mean of, the cold's Wh/km, and the temperature that is for (`-`: none read yet). A value that can't be right (the cold outside 0–270 Wh/km, or a result outside 0.03–0.9 Wh/m) is refused whole and logged once.
+
+The contracts are fixed for the session, as the Android Auto half does, so Maps doesn't re-plan for a learned change mid-route. The one thing that may change on the way is the cold ([Live data](LIVE-DATA.md)). With nothing learned yet (or without the combined mod's relay), the bundled profiles are used exactly as before. At 77.4 kWh the generated Ioniq 5 contract matches the hand-made one except the 53–80 % plateau: 135 kW from the Android Auto half's field data against 160 kW (10→80 % on a 350 kW charger: 19.0 min against 17.4; `hmgapi-mod/test/ContractTest.java`). The EV6 and Ioniq 6 get the same charging model as the Android Auto half sends Google for them, instead of their copied values.
 
 ## Profiles and editing
 

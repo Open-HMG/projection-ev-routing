@@ -16,7 +16,9 @@ import java.util.regex.Pattern;
  *    half's field fit has 135 kW and the hand-made one 160 kW (docs/ENERGY-MODEL.md, "DC
  *    plateau 160 -> 135 kW"); 10 -> 80% on a 350 kW charger within 10% of the hand-made;
  *  - at the bundled variants' capacities (58, 72.6, 84 kWh), the same axes as the variants;
- *  - the altitude numbers from the model's own mass and drivetrain loss.
+ *  - the altitude numbers from the model's own mass and drivetrain loss;
+ *  - Apple's ten consumption values: the profile's times the factor from what this car learned
+ *    (SharedState.consumption), plus the cold, for the three cars.
  */
 public final class ContractTest {
     static int passed, failed;
@@ -60,6 +62,19 @@ public final class ContractTest {
             s += 3600.0 * step / (Math.min(chargerW, p) * EvModelTemplate.CHARGE_ETA);
         }
         return s / 60;
+    }
+
+    /** RelayService.State in memory, and one request to it; package-private there */
+    static Object relayState() throws Exception {
+        java.lang.reflect.Constructor<?> c = Class.forName("dev.egmp.aaev.RelayService$State").getDeclaredConstructor(java.io.File.class);
+        c.setAccessible(true);
+        return c.newInstance((Object) null);
+    }
+
+    static String relay(Object state, String request) throws Exception {
+        java.lang.reflect.Method m = Class.forName("dev.egmp.aaev.RelayService").getDeclaredMethod("stateAnswer", state.getClass(), String.class, String[].class);
+        m.setAccessible(true);
+        return (String) m.invoke(null, state, request, request.split("\\s+"));
     }
 
     public static void main(String[] args) throws Exception {
@@ -130,6 +145,82 @@ public final class ContractTest {
         double down = ModelContracts.altitudeLossWhPerM(ModelContracts.MASS_KG, ModelContracts.DRIVE_LOSS);
         System.out.println("      altitude: " + up + " Wh/m up, " + down + " Wh/m back down (the profiles' copied: 6.42, 4.33)");
         check("altitude gain 6.35 Wh/m, loss 5.63 Wh/m", up == 6.35 && down == 5.63);
+
+        // the consumption values: what the Android Auto half shares, through to the ten values
+        String[][] cars = {{"hyundai/ioniq-5", "NEEV", "1.005", "0.981", "203.2"}, {"hyundai/ioniq-6", "CEEV", "1.13", "1.009", "184.3"},
+                {"kia/ev6", "CVEV", "0.88", "0.9", "177.0"}};
+        for (String[] car : cars) {
+            String p = new String(Files.readAllBytes(Paths.get("carplay/vehicles/" + car[0] + "/profiles.json")), "UTF-8");
+            double[] bundled = array(p, "vehicle_consumption_values_wh_per_m", 0);
+            int i = EvModelSender.carIndex(car[1]);
+            float a = EvModelTemplate.CAR_ROAD_A_N[i], c = EvModelTemplate.CAR_ROAD_C_N[i];
+            double r = Double.parseDouble(car[2]);
+            double[] v = ModelContracts.parseConsumption(SharedState.consumption(a, c, new double[] {41 * r, 41}, 1f, 20));
+            double f = ModelContracts.consumptionFactor(v[0], (int) v[1], bundled);
+            double[] sent = ModelContracts.consumptionValues(bundled, f, v[2]);
+            System.out.println("      " + car[1] + " at " + r + " after 41 stretches: x " + Math.round(f * 1000) / 1000.0 + ", 100 km/h "
+                    + Math.round(bundled[5] * 10000) / 10.0 + " -> " + Math.round(sent[5] * 10000) / 10.0 + " Wh/km");
+            check(car[1] + ": level " + v[0] + " Wh/km (docs/ENERGY-MODEL.md)", v[0] == Double.parseDouble(car[4]));
+            check(car[1] + ": factor " + car[3], Math.abs(f - Double.parseDouble(car[3])) < 0.0006);
+            // nothing learned, mild: the values as they are
+            v = ModelContracts.parseConsumption(SharedState.consumption(a, c, null, 1f, 20));
+            check(car[1] + ": nothing learned: factor 1, no cold", ModelContracts.consumptionFactor(v[0], (int) v[1], bundled) == 1 && v[2] == 0);
+            // the cold: the same Wh/km on every value, and never refused
+            v = ModelContracts.parseConsumption(SharedState.consumption(a, c, null, 1f, -7));
+            sent = ModelContracts.consumptionValues(bundled, 1, v[2]);
+            boolean same7 = v[2] > 45 && v[2] < 49;
+            for (int k = 0; k < sent.length; k++) same7 &= Math.abs(sent[k] - bundled[k] - v[2] / 1000) < 0.00001;
+            check(car[1] + ": -7 C adds " + v[2] + " Wh/km to each", same7);
+            v = ModelContracts.parseConsumption(SharedState.consumption(a, c, new double[] {60, 30}, 1.3f, -40));
+            f = ModelContracts.consumptionFactor(v[0], (int) v[1], bundled);
+            check(car[1] + ": the most there can be is still taken", f <= 1.3 && ModelContracts.consumptionValues(bundled, f, v[2])[9] < 0.9);
+        }
+
+        // both ways through the relay service itself: what one half writes, the other reads
+        final Object state = relayState();
+        org.egmp.carplay.ev.app.RelayState.Transport wire = new org.egmp.carplay.ev.app.RelayState.Transport() {
+            public String exchange(String request) throws Exception {
+                return relay(state, request);
+            }
+        };
+        String share = SharedState.consumption(190f, 0.4f, new double[] {41 * 1.005, 41}, 1.003f, -7);
+        check("the relay keeps consumption", "ok".equals(relay(state, "put consumption " + share)));
+        org.egmp.carplay.ev.app.RelayState.Learned got = org.egmp.carplay.ev.app.RelayState.read(wire, true);
+        check("... and the CarPlay half reads what was shared: " + got.consumption, share.equals(got.consumption) && got.capacity == null);
+        check("... only if it wants it", org.egmp.carplay.ev.app.RelayState.read(wire, false).consumption == null);
+        String told = org.egmp.carplay.ev.app.RelayState.statusLine(0, new int[] {0, 77400, 57300, 74000, 312, 0, 421, 1, 1}, 325, 0.98114, 47.7, 21000);
+        check("the relay takes the status: " + told, "ok".equals(relay(state, told)));
+        SharedState.hearCarPlay(new Relay.Transport() {
+            public String exchange(String request) throws Exception {
+                return relay(state, request);
+            }
+        });
+        String logged = EvLogger.csvRow(EvDriveLog.buildRow(EvCar.now())).trim();
+        check("... and the EV log has it: " + logged, logged.endsWith(",0,74.0,57300,77400,312,325,0.981,47.7,21000"));
+        double[] i5v = array(i5, "vehicle_consumption_values_wh_per_m", 0);
+        double level = 1.13 * 209.08;
+        check("a few stretches move it a little", Math.abs(ModelContracts.consumptionFactor(level, 1, i5v) - (20 + 1.13) / 21) < 0.0001);
+        check("... many nearly all the way", ModelContracts.consumptionFactor(level, 2000, i5v) > 1.128);
+        check("down 10% at most, up 30%", ModelContracts.consumptionFactor(90, 500, i5v) == 0.9 && ModelContracts.consumptionFactor(500, 500, i5v) == 1.3);
+        for (String bad : new String[] {null, "", "2 - 0 0 -", "1 - 0 0", "1 - 3 0 -", "1 0 3 0 -", "1 x 3 0 -", "1 200 -1 0 -", "1 - 0 -5 3",
+                "1 - 0 271 -40", "1 NaN 3 0 -", "1 - 0 NaN 3", "1 200 3 0 - 5"}) {
+            boolean refused = false;
+            try {
+                ModelContracts.parseConsumption(bad);
+            } catch (IllegalArgumentException e) {
+                refused = true;
+            }
+            check("refused: \"" + bad + "\"", refused);
+        }
+        for (double[] b : new double[][] {{0.02}, {0.95}, {Double.NaN}}) {
+            boolean refused = false;
+            try {
+                ModelContracts.consumptionValues(b, 1, 0);
+            } catch (IllegalArgumentException e) {
+                refused = true;
+            }
+            check("a value of " + b[0] + " Wh/m is refused", refused);
+        }
 
         System.out.println("ContractTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
