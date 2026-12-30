@@ -11,6 +11,16 @@ public class VehicleSource {   // not final: the host test stands in for the car
     static final int AUXILIARY_STEP_W=400;
     /** a status started this long after the last auxiliary sample starts its averages over (startSession) */
     static final long AUXILIARY_STALE_NS=600000000000L;
+    /**
+     * The cold may change during a session (the factor may not): once, by anything, in the first
+     * COLD_FREE_NS, since the relay may still hold the last drive's temperature then; after that
+     * only by COLD_STEP or more (50 N of road load, from where Google Maps re-routes) and with
+     * COLD_HOLD_NS between two changes.
+     */
+    static final double COLD_STEP_WH_PER_KM=14.7;
+    static final long COLD_FREE_NS=120000000000L,COLD_HOLD_NS=900000000000L;
+    /** after COLD_FREE_NS the relay is asked about the cold this often */
+    static final long COLD_ASK_NS=60000000000L;
     static final int CAPACITY_TOLERANCE_WH=1000;
     /** a BMS capacity no bundled profile matches is taken (estimate) in this range, once read this many polls running */
     static final int ESTIMATE_MIN_WH=30000,ESTIMATE_MAX_WH=120000,ESTIMATE_POLLS=3;
@@ -25,7 +35,20 @@ public class VehicleSource {   // not final: the host test stands in for the car
     private final Object service;
     private final int minWh;
     private final JSONObject capacityProfiles;
-    private final String consumption;
+    /** the profile's consumption contract, and the one in use (useConsumption); the same string until something changes it */
+    private final String consumptionBase;
+    private String consumption;
+    /** the profile's ten values; the factor and the cold (Wh/km) the ones in use have */
+    private final double[] bundledConsumption;
+    private double consumptionFactor=1,coldWhPerKm;
+    /** carplay_learned_consumption; off: the profile's values as they are */
+    private final boolean learnedConsumption;
+    private long sessionAt,coldAt,consumptionAskedAt;
+    /** this session has its factor, has a cold from a temperature, and has had its one free change of it */
+    private boolean factorSet,coldSet,coldMoved;
+    /** this session's capacity and curve are read (or the relay has none): they stay */
+    private boolean batterySettled;
+    private String consumptionEvent,consumptionRefused,learnedRefused;
     private int maxWh;
     /** the Android Auto half's learned capacity in use (useLearned), 0: the bundled profiles */
     private int learnedWh;
@@ -71,8 +94,9 @@ public class VehicleSource {   // not final: the host test stands in for the car
         boolean hasAverage(){return averaged;}
     }
     public VehicleSource(Object service,String source) throws Exception {this(service,source,0);}
-    public VehicleSource(Object service,String source,int batteryCapacityOverrideWh) throws Exception {
-        this.service=service;JSONObject p=new JSONObject(source);
+    public VehicleSource(Object service,String source,int batteryCapacityOverrideWh) throws Exception {this(service,source,batteryCapacityOverrideWh,true);}
+    public VehicleSource(Object service,String source,int batteryCapacityOverrideWh,boolean learnedConsumption) throws Exception {
+        this.service=service;this.learnedConsumption=learnedConsumption;JSONObject p=new JSONObject(source);
         if(p.getInt("schema_version")!=1)throw new IllegalArgumentException("profile schema");
         displayName=p.getJSONObject("vehicle").getString("display_name");
         if(displayName.length()==0 || displayName.length()>80 || displayName.indexOf(0)>=0)throw new IllegalArgumentException("display name");
@@ -92,7 +116,9 @@ public class VehicleSource {   // not final: the host test stands in for the car
         // altitude from the Android Auto half's model (mass, drivetrain loss), not the copied values
         vp.put("vehicle_altitude_gain_consumption_wh_per_m",ModelContracts.altitudeGainWhPerM(ModelContracts.MASS_KG,ModelContracts.DRIVE_LOSS));
         vp.put("vehicle_altitude_loss_consumption_wh_per_m",ModelContracts.altitudeLossWhPerM(ModelContracts.MASS_KG,ModelContracts.DRIVE_LOSS));
-        consumption=co.toString();bounded(consumption);
+        consumptionBase=co.toString();bounded(consumptionBase);consumption=consumptionBase;
+        JSONArray values=vp.getJSONArray("vehicle_consumption_values_wh_per_m");bundledConsumption=new double[values.length()];
+        for(int i=0;i<values.length();i++)bundledConsumption[i]=values.getDouble(i);
         JSONArray wph=cp.getJSONArray("energy_w_per_h");wPerHReference=new double[wph.length()];
         for(int i=0;i<wph.length();i++)wPerHReference[i]=wph.getDouble(i);
         efficiency=cp.getDouble("efficiency_factor");
@@ -174,35 +200,108 @@ public class VehicleSource {   // not final: the host test stands in for the car
     }
     /**
      * The Android Auto half's learned capacity and DC curve (RelayState), read when a
-     * CarPlay session starts and kept for it, so Maps doesn't re-plan for them mid-route.
+     * CarPlay session starts and kept for it, so Maps doesn't re-plan for them mid-route
+     * (a relay that doesn't answer yet is asked again until it does: refresh).
      * Used unless the owner chose a capacity (battery_capacity_wh_override): the charging
      * contract is generated from them (ModelContracts.charging) instead of a bundled
      * variant, and the current energy is the BMS available energy. Nothing usable read:
      * what was in use stays (the bundled profiles at first). Returns whether it's in use.
      */
     public synchronized boolean useLearned(RelayState.Learned learned){
-        if(overrideWh!=0 || learned==null)return learnedWh>0;
+        if(overrideWh!=0){batterySettled=true;return learnedWh>0;}
+        if(learned==null)return learnedWh>0;
         int cap=ModelContracts.capacity(learned.capacity);
-        if(cap==0 || learned.dcCurve==null)return learnedWh>0;
+        if(cap==0 || learned.dcCurve==null){batterySettled|=learned.answered;return learnedWh>0;}
         String generated;
         try {generated=ModelContracts.charging(cap,learned.dcCurve,wPerHReference,REFERENCE_WH,efficiency);bounded(generated);}
-        catch(Exception bad){batterySelectionEvent="learned values not used: "+bad.getMessage();return learnedWh>0;}
+        catch(Exception bad){   // asked again at the next poll (the two may have been read around a change); logged once
+            String why="learned values not used: "+bad.getMessage();
+            if(!why.equals(learnedRefused))batterySelectionEvent=why;
+            learnedRefused=why;return learnedWh>0;
+        }
+        batterySettled=true;learnedRefused=null;
         boolean changed=cap!=learnedWh || !generated.equals(charging);
         charging=generated;maxWh=cap;learnedWh=cap;batterySource="learned_capacity_"+cap;
         if(changed)batterySelectionEvent="battery from the Android Auto half's model: learned capacity="+cap+" Wh, DC curve "+learned.dcCurve;
         return true;
     }
     static final int REFERENCE_WH=77400;
-    /** the iPhone asks for the status (each time it does, not only once per connection): the learned values (useLearned), and no old auxiliary samples */
-    public synchronized boolean startSession(RelayState.Learned learned){auxiliaryAverage.restartIfStale(now());return useLearned(learned);}
+    /** the iPhone asks for the status (each time it does, not only once per connection): the learned values (useLearned, useConsumption), and no old auxiliary samples */
+    public synchronized boolean startSession(RelayState.Learned learned){
+        long now=now();auxiliaryAverage.restartIfStale(now);
+        sessionAt=now;consumptionAskedAt=now;factorSet=false;coldSet=false;coldMoved=false;batterySettled=false;
+        if(learned!=null)useConsumption(learned.consumption);
+        return useLearned(learned);
+    }
+    boolean wantsConsumption(){return learnedConsumption;}
+    /**
+     * Before each later poll: asks the relay for what it couldn't say when the session started
+     * (the unit may still have been booting), until it has, and for the cold.
+     */
+    public void refresh(RelayState.Transport relay){
+        boolean battery,cold;long now=now();
+        synchronized(this){
+            battery=!batterySettled;
+            cold=learnedConsumption && (!factorSet || now-sessionAt<=COLD_FREE_NS || now-consumptionAskedAt>=COLD_ASK_NS);
+            if(cold)consumptionAskedAt=now;
+        }
+        // outside the lock: a relay that hangs must not hold it
+        RelayState.Learned learned=battery?RelayState.read(relay,cold):null;
+        String value=battery?learned.consumption:cold?RelayState.get(relay,"consumption"):null;
+        synchronized(this){if(battery)useLearned(learned);useConsumption(value);}
+    }
+    /**
+     * What the Android Auto half says about this car's consumption (ModelContracts.parseConsumption):
+     * the ten values times the factor for what it learned, plus the cold. The factor is the
+     * session's; the cold moves by the rules at COLD_STEP_WH_PER_KM. A value that can't be right
+     * changes nothing, and is logged once.
+     */
+    synchronized void useConsumption(String value){
+        if(!learnedConsumption || value==null)return;
+        try {
+            double[] v=ModelContracts.parseConsumption(value);long now=now();
+            double factor=factorSet?consumptionFactor:ModelContracts.consumptionFactor(v[0],(int)v[1],bundledConsumption),cold=coldWhPerKm;
+            boolean temperature=!Double.isNaN(v[3]),free=false;   // none read yet: the cold in use stays
+            if(temperature){
+                double change=Math.abs(v[2]-cold);
+                free=coldSet && !coldMoved && change>0 && now-sessionAt<=COLD_FREE_NS;
+                if(!coldSet || free || change>=COLD_STEP_WH_PER_KM && now-coldAt>=COLD_HOLD_NS)cold=v[2];
+            }
+            boolean moved=cold!=coldWhPerKm;
+            if(factor!=consumptionFactor || moved){
+                consumption=consumption(factor,cold);
+                consumptionEvent="consumption: the profile's x "+Math.round(factor*1000)/1000.0+" ("
+                    +(v[1]>0?(int)v[1]+" highway stretches, "+v[0]+" Wh/km at 100 to 140 km/h":"nothing learned yet")
+                    +"), cold +"+cold+" Wh/km"+(Double.isNaN(v[3])?"":" at "+Math.round(v[3])+" C");
+            }
+            if(moved || temperature && !coldSet)coldAt=now;
+            coldMoved|=free;coldSet|=temperature;factorSet=true;consumptionFactor=factor;coldWhPerKm=cold;consumptionRefused=null;
+        } catch(Exception bad){
+            String why="learned consumption not used: "+bad.getMessage();
+            if(!why.equals(consumptionRefused))consumptionEvent=why;
+            consumptionRefused=why;
+        }
+    }
+    /** the contract with this factor and cold; with neither, the profile's own string */
+    private String consumption(double factor,double cold) throws Exception {
+        if(factor==1 && cold==0)return consumptionBase;
+        JSONObject co=new JSONObject(consumptionBase);JSONArray values=new JSONArray();
+        for(double v:ModelContracts.consumptionValues(bundledConsumption,factor,cold))values.put(v);
+        co.getJSONObject("vehicle_parameters").put("vehicle_consumption_values_wh_per_m",values);
+        String s=co.toString();bounded(s);return s;
+    }
+    synchronized double consumptionFactor(){return consumptionFactor;}
+    synchronized double coldWhPerKm(){return coldWhPerKm;}
     synchronized String chargingContract(){return charging;}
-    String consumptionContract(){return consumption;}
+    synchronized String consumptionContract(){return consumption;}
     String batterySelection(){return maxWh==0?"automatic_bms":batterySource;}
-    /** the next line to log about the battery, once each (a setting left out first), or null */
+    /** the next line to log about the battery and the consumption, once each (a setting left out first), or null */
     synchronized String takeBatterySelectionEvent(){
         String event=settingNotUsedEvent;
         if(event!=null){settingNotUsedEvent=null;return event;}
-        event=batterySelectionEvent;batterySelectionEvent=null;return event;
+        event=batterySelectionEvent;
+        if(event!=null){batterySelectionEvent=null;return event;}
+        event=consumptionEvent;consumptionEvent=null;return event;
     }
     /** since boot, the unit's sleep included, so the last drive's samples are old after one; the host test sets it */
     long now(){return android.os.SystemClock.elapsedRealtimeNanos();}
