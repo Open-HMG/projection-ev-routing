@@ -20,8 +20,8 @@ import hmgapi.hook.*;
  */
 final class NextStop {
     static final int LOG_MS=60000;
-    /** not final: the host test doesn't wait that long */
-    static volatile int pollMs=5000;
+    /** not final: the host test doesn't wait that long. provenMs: in use without a fault (StartGuard) */
+    static volatile int pollMs=5000,provenMs=60000;
     /** nextStopRead's fields (NativeBridge) */
     static final int INTS=32,UPDATES=1,BAD=2,ODD=3,ASKED=4,PLAIN=5,GEN=7,KNOWN=8,STATE=10,TYPE=11,METRES=12,SECONDS=13,
         STATIONS=14,DC_WATTS=15,ARRIVAL_WH=16,DEPARTURE_WH=17,FINAL_WH=18,ENDS=19,LIST=20;
@@ -37,29 +37,33 @@ final class NextStop {
     private final ModContext mod;
     private final LoadedApp app;
     private final Object service;
+    private final StartGuard guard;
     private final Object wake=new Object();
     /** set with the native lock held, as every read is: what is read after it is the next phone's */
     private volatile boolean gone,ended;
 
-    private NextStop(ModContext mod,LoadedApp app,Object service){this.mod=mod;this.app=app;this.service=service;}
+    private NextStop(ModContext mod,LoadedApp app,Object service,StartGuard guard){this.mod=mod;this.app=app;this.service=service;this.guard=guard;}
 
     /** mode: "off", "watch" or "on". Called once NativeBridge is open, without the native lock. Never throws. */
     static synchronized void start(ModContext mod,LoadedApp app,Object service,String mode) {
-        if(running!=null || !("watch".equals(mode) || "on".equals(mode)))return;
-        boolean armed=false;
+        if(running!=null)return;
+        boolean armed=false;StartGuard guard=null;
         try {
-            final NextStop next=new NextStop(mod,app,service);
+            if(!("watch".equals(mode) || "on".equals(mode))){StartGuard.forget(app);return;}
+            guard=StartGuard.enter(mod,app,mode);if(guard==null)return;
+            final NextStop next=new NextStop(mod,app,service,guard);
             Thread t=new Thread(new Runnable(){public void run(){next.run();}},"CarPlayEVNextStop");
             t.setDaemon(true);
             int rc;
             synchronized(next.nativeLock()){rc=NativeBridge.nextStopArm(2);}
-            if(rc<0){mod.error("CarPlayEV next stop: not read, "+refusal(rc)+" ("+rc+"); the rest of CarPlay EV goes on",null);return;}
-            armed=true;
+            if(rc<0){guard.clear();mod.error("CarPlayEV next stop: not read, "+refusal(rc)+" ("+rc+"); the rest of CarPlay EV goes on",null);return;}
+            armed=true;guard.inUse();
             running=next;t.start();
             mod.log("CarPlayEV next stop: reading Apple Maps' route, precond_carplay="+mode);
         } catch(Throwable e){
             running=null;
             try {if(armed)synchronized(lock(app)){NativeBridge.nextStopArm(0);}}catch(Throwable ignored){}
+            if(guard!=null)guard.clear();
             mod.error("CarPlayEV next stop: not read; the rest of CarPlay EV goes on",e);
         }
     }
@@ -74,6 +78,7 @@ final class NextStop {
         NextStop r=running;if(r==null)return;
         running=null;
         int rc=NativeBridge.nextStopArm(0);
+        r.guard.clear();
         arrivalWh=-1;r.ended=true;r.wake();   // its thread says goodbye; not waited for, it may need this lock
         if(rc<0)r.mod.error("CarPlayEV next stop: the library keeps our pass-through, "+refusal(rc)+" ("+rc+")",null);
     }
@@ -102,6 +107,7 @@ final class NextStop {
             public void notice(String text){if(service instanceof Context)Notices.toast((Context)service,text);}
         });
         int[] v=new int[INTS];String lastFailure=null;
+        long used=0;boolean proven=false;
         while(!ended){
             try {
                 boolean left,read;
@@ -111,7 +117,12 @@ final class NextStop {
                     if(read)arrivalWh=arrival(v);
                 }
                 if(left)feed.bye();
-                if(read)feed.poll(v,SystemClock.elapsedRealtime());
+                long now=SystemClock.elapsedRealtime();
+                if(read && !proven){                        // a message read or a request sent, and a minute since
+                    if(used==0){if(v[UPDATES]>0 || v[ASKED]>0 || v[PLAIN]>0)used=now;}
+                    else if(now-used>=provenMs){guard.clear();proven=true;}
+                }
+                if(read)feed.poll(v,now);
                 lastFailure=null;
             } catch(Throwable e){
                 String what=String.valueOf(e);

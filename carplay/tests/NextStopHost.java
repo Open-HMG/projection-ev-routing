@@ -3,6 +3,9 @@ package org.egmp.carplay.ev.app;
 import android.net.LocalSocket;
 import com.tcc.iap2.*;
 import hmgapi.hook.*;
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
@@ -133,11 +136,24 @@ public final class NextStopHost {
         return SENT.get(i);
     }
     static String profile;
-    static ModContext start(String mode) throws Throwable {
-        NativeBridge.CALLS.clear();NativeBridge.reads=0;NativeBridge.now=nothing();SENT.clear();
-        ModContext mod=new ModContext();
+    /** the app's files folder, and what stands for /proc */
+    static File files,proc;
+    static LoadedApp app(File files) throws Exception {
         java.lang.reflect.Constructor<?> c=LoadedApp.class.getDeclaredConstructors()[0];c.setAccessible(true);
-        AppProvider.start(mod,(LoadedApp)c.newInstance("com.tcc.iap2server","com.tcc.iap2server",NextStopHost.class.getClassLoader(),null),new Object(),profile,0,true,mode);
+        return (LoadedApp)c.newInstance("com.tcc.iap2server","com.tcc.iap2server",NextStopHost.class.getClassLoader(),files==null?null:new android.content.Context(files));
+    }
+    static void write(File f,String s) throws IOException {f.getParentFile().mkdirs();Files.write(f.toPath(),s.getBytes("UTF-8"));}
+    static void run(String boot,int zygote) throws IOException {
+        write(new File(proc,"sys/kernel/random/boot_id"),boot+"\n");write(new File(proc,"self/stat"),"812 (tcc) iap2) S "+zygote+" "+zygote+" 0 0 -1\n");
+    }
+    static File mark(){return new File(files,StartGuard.FILE);}
+    static ModContext start(String mode) throws Throwable {
+        return start(mode,"1");
+    }
+    static ModContext start(String mode,String version) throws Throwable {
+        NativeBridge.CALLS.clear();NativeBridge.reads=0;NativeBridge.now=nothing();SENT.clear();
+        ModContext mod=new ModContext();mod.version=version;
+        AppProvider.start(mod,app(files),new Object(),profile,0,true,mode);
         check(IIap2Service.Stub.listener!=null,mode+": the status listener is registered");
         return mod;
     }
@@ -163,6 +179,7 @@ public final class NextStopHost {
             AppProvider.stop();NativeBridge.answer=0;
             calls("refused, closed","open","arm 2","reset","shutdown");
             check(NativeBridge.reads==0 && SENT.isEmpty(),"refused: nothing read");
+            check(!mark().exists(),"refused: nothing was changed, no mark");
         }
         for(String mode:new String[]{"watch","on"}){
             NextStop.pollMs=20;
@@ -189,11 +206,73 @@ public final class NextStopHost {
             List<String> c=new ArrayList<String>(NativeBridge.CALLS);
             same(c.subList(c.size()-3,c.size()),Arrays.asList("reset","arm 0","shutdown"),"the pointers go back before the bridge closes");
             check(NativeBridge.armed==0,"disarmed");
+            check(!mark().exists(),"a clean stop: no mark");
             same(Integer.valueOf(SENT.size()),Integer.valueOf(n),"the relay still holds the last line");
             hold=null;h.countDown();same(sent(n),"bye cp "+facts(next)[1],"goodbye after that");
             for(String s:c)check(!s.contains("WITHOUT LOCK"),s);
             check(mod.errors.isEmpty(),"no error: "+mod.errors);
         }
+    }
+
+    // ---- StartGuard ----
+    static Field field(Class<?> c,String name) throws Exception {Field f=c.getDeclaredField(name);f.setAccessible(true);return f;}
+    /** the process is gone: no stop(), nothing cleaned up */
+    static void die() throws Exception {
+        Object next=field(NextStop.class,"running").get(null);
+        field(NextStop.class,"running").set(null,null);field(AppProvider.class,"instance").set(null,null);NativeBridge.armed=0;
+        if(next!=null){Object wake=field(NextStop.class,"wake").get(next);field(NextStop.class,"ended").set(next,true);synchronized(wake){wake.notifyAll();}}
+    }
+    static boolean armed(){return NativeBridge.CALLS.contains("arm 2");}
+    static boolean offered(String mode,String version) throws Exception {
+        ModContext mod=new ModContext();mod.mode=mode;mod.version=version;Points.offered=0;
+        after(offer(mod,app(files)));check(mod.errors.isEmpty(),"offer: "+mod.errors);return Points.offered==1;
+    }
+    /** a start that has to change the pointers, and then the process dies */
+    static ModContext crash(String mode,String version,String name) throws Throwable {
+        check(offered(mode,version),name+": offered");ModContext mod=start(mode,version);
+        check(armed() && mark().exists() && mod.errors.isEmpty(),name+": armed, with its mark; "+mod.errors);die();return mod;
+    }
+    static void held(String mode,String version,String name) throws Throwable {
+        check(!offered(mode,version),name+": not offered");ModContext mod=start(mode,version);
+        calls(name,"open");check(mod.errors.size()==1 && mod.errors.get(0).contains("2 times in a row"),name+": says why, once: "+mod.errors);
+        check(mod.logs.contains("CarPlayEV listener registered"),name+": the vehicle status goes on");
+        AppProvider.stop();
+    }
+    static void guard() throws Throwable {
+        NextStop.pollMs=10;NextStop.provenMs=600000;
+        // two bad ends in one run of Android: held, there and after any restart
+        run("a",90);crash("on","1","first");check(crash("on","1","second").logs.toString().contains("one more in a row"),"warned");
+        held("on","1","third");held("on","1","still");run("b",91);held("on","1","next boot");
+        // another setting, another version, or off and on again
+        crash("watch","1","watch instead");crash("watch","1","watch, second");held("watch","1","watch, third");
+        crash("watch","2","an update");crash("watch","2","an update, second");held("watch","2","an update, third");
+        start("off");calls("off","open");AppProvider.stop();check(!mark().exists(),"off removes the record");
+        crash("watch","2","on again");start("off");AppProvider.stop();
+        // the power goes, or Android starts anew, without an iPhone: no bad end, however often
+        for(int i=0;i<4;i++){run("c"+i,90);crash("on","1","power");}
+        for(int i=0;i<4;i++){run("d",100+i);crash("on","1","zygote");}
+        // but a bad end isn't forgotten over it: one before the power goes, one after
+        run("e",90);start("off");AppProvider.stop();crash("on","1","e1");start("on");die();
+        run("f",90);crash("on","1","f1");held("on","1","e1 and f1");
+        start("off");AppProvider.stop();
+        crash("on","1","g1");start("on");check(armed(),"g2");AppProvider.stop();check(!mark().exists(),"clean stop");crash("on","1","g3");start("off");AppProvider.stop();
+        // it dies while it changes them: counts in any run
+        for(int i=0;i<2;i++){run("h"+i,90);StartGuard.enter(new ModContext(),app(files),"on");}
+        run("h2",90);held("on","1","in the middle of the change");start("off");AppProvider.stop();
+        // in use for a while: proven. Not by time alone, nor by the first message alone
+        crash("on","1","i1");start("on");NextStop.provenMs=0;Thread.sleep(150);check(mark().exists(),"no iPhone: proves nothing");
+        NextStop.provenMs=600000;int[] v=nothing();v[4]=1;NativeBridge.now=v;Thread.sleep(150);check(mark().exists(),"a request sent just now");
+        NextStop.provenMs=100;for(int i=0;i<400 && mark().exists();i++)Thread.sleep(10);check(!mark().exists(),"proven");
+        die();crash("on","1","after that it counts from nothing");start("off");AppProvider.stop();
+        NextStop.provenMs=600000;
+        // no mark, no change: no folder, one that can't be written, no /proc
+        File good=files;
+        for(File bad:new File[]{null,new File(good,"none/such")}){
+            files=bad;ModContext mod=start("on");calls("no folder","open");check(mod.errors.size()==1 && mod.logs.contains("CarPlayEV listener registered"),"no folder: "+mod.errors);AppProvider.stop();
+        }
+        files=good;StartGuard.proc=new File(good,"none");ModContext mod=start("on");calls("no /proc","open");check(mod.errors.size()==1,"no /proc: "+mod.errors);AppProvider.stop();StartGuard.proc=proc;
+        // a record that isn't one
+        for(String s:new String[]{"","held","held x\na/90\non 1","held 2\na/90"}){write(mark(),s);crash("on","1","record '"+s+"'");start("off");AppProvider.stop();}
     }
 
     // ---- GuidanceOffer ----
@@ -209,8 +288,7 @@ public final class NextStopHost {
         m.invoke(h,c.newInstance(args));
     }
     static void guidance() throws Exception {
-        java.lang.reflect.Constructor<?> c=LoadedApp.class.getDeclaredConstructors()[0];c.setAccessible(true);
-        LoadedApp app=(LoadedApp)c.newInstance("com.tcc.iap2server","com.tcc.iap2server",NextStopHost.class.getClassLoader(),null);
+        LoadedApp app=app(files);
         for(boolean declared:new boolean[]{false,true}){
             ModContext mod=new ModContext();mod.declared=declared;Points.offered=0;
             MethodHook h=offer(mod,app);check(h!=null && Points.offered==0,"hooked");
@@ -225,7 +303,8 @@ public final class NextStopHost {
     }
     public static void main(String[] args) throws Throwable {
         profile=new String(Files.readAllBytes(Paths.get(args[0])),"UTF-8");
-        feed();log();guidance();unit();
-        System.out.println("PASS next stop: facts lines, log, notice, off and refused, and AppProvider with NextStop's thread");
+        File dir=Files.createTempDirectory("next-stop").toFile();files=new File(dir,"files");files.mkdirs();StartGuard.proc=proc=new File(dir,"proc");run("0",90);
+        feed();log();guidance();unit();guard();
+        System.out.println("PASS next stop: facts lines, log, notice, off and refused, AppProvider with NextStop's thread, and the guard against a crash at every start");
     }
 }
