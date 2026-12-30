@@ -156,7 +156,9 @@ static void rg_apply(RgRoute *r,const RgUpdate *u){
     if(u->have&RG_BIT(P_NAME)){r->name_hash=u->name_hash;r->name_len=u->name_len;}
     if(u->odd&RG_CHARGING)rg_no_stop(r);
     else{
-        if(u->have&RG_BIT(P_STOP)){rg_no_stop(r);r->stop=u->stop;r->fresh=1;}   /* a stop type begins a new set */
+        /* the type alone, said again or now certain: still this stop's stations and energy.
+         * Another stop has dropped them above. */
+        if(u->have&RG_BIT(P_STOP)){r->stop=u->stop;r->fresh=1;}
         if(u->have&RG_BIT(P_STATION)){
             r->stations=u->stations;
             for(u32 i=0;i<RG_STATIONS;i++)r->st[i]=u->st[i];

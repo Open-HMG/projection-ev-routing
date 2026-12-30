@@ -77,7 +77,11 @@ static void route(void){
     /* the station list of the same stop changes, any way: still the same stop, distance and all */
     station(&m,0,800,150000);feed(&m);CHECK(R.stop_gen==g && rg_dc_watts(&R)==150000 && R.metres==95000 && knows(7));
     p8(&m,22,3);station(&m,7,400,250000);station(&m,0,800,350000);station(&m,2,240,11000);feed(&m);CHECK(R.stop_gen==g && rg_dc_watts(&R)==350000);
-    p8(&m,22,2);feed(&m);CHECK(R.stop_gen==g && !rg_dc_watts(&R));
+    /* the type alone: certain now, or said again. The stations and the energy are still this stop's */
+    p8(&m,22,2);feed(&m);CHECK(R.stop_gen==g && R.stop==2 && rg_dc_watts(&R)==350000 && R.stations==3 && knows(25) && R.energy[1]==60000);
+    p8(&m,22,3);feed(&m);CHECK(R.stop_gen==g && R.stop==3 && rg_dc_watts(&R)==350000 && R.stations==3 && knows(24) && knows(25));
+    p8(&m,22,3);feed(&m);p32(&m,7,94000);feed(&m);CHECK(R.stop_gen==g && rg_dc_watts(&R)==350000 && R.metres==94000 && knows(25));
+    p8(&m,22,1);feed(&m);CHECK(!rg_dc_watts(&R));p8(&m,22,0);feed(&m);CHECK(!rg_dc_watts(&R) && R.stop_gen==g);   /* no charge there after all */
     p8(&m,22,3);station(&m,0,800,350000);feed(&m);CHECK(R.stop_gen==g && rg_dc_watts(&R)==350000 && knows(6) && R.seconds==3000);
     p16(&m,23,1);feed(&m);CHECK(R.stop_gen==g && !rg_dc_watts(&R));                                    /* a list that can't be read */
 
@@ -89,6 +93,7 @@ static void route(void){
     p8(&m,22,2);station(&m,7,-1,250000);feed(&m);CHECK(rg_dc_watts(&R)==250000 && R.stop_gen==g+1);
     str(&m,4,"C");p32(&m,7,60000);p8(&m,22,3);station(&m,0,800,200000);feed(&m);                       /* all in one message */
     CHECK(R.stop_gen==g+2 && rg_dc_watts(&R)==200000 && R.metres==60000 && !knows(6));
+    str(&m,4,"C2");p8(&m,22,3);feed(&m);CHECK(R.stop_gen==g+3 && !rg_dc_watts(&R) && !R.stations);   /* another stop's type: never with the last one's stations */
     str(&m,4,"D");feed(&m);station(&m,0,800,175000);feed(&m);CHECK(rg_dc_watts(&R)==175000);           /* its stations, the type unchanged and not repeated */
 
     /* the next leg to a stop of the same name */
