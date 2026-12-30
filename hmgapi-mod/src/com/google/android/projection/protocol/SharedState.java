@@ -15,7 +15,8 @@ import java.util.Map;
  * (EvModelSender's capacity, RoadLearn, ChargeLearn): this only copies them over.
  *
  * And the other way: what the CarPlay half last told the relay (the status Apple Maps got)
- * goes to the EV log, every HEAR_MS.
+ * goes to the EV log, every HEAR_MS. As often, the car is asked for the outside temperature
+ * the consumption's cold part needs: nothing else may be asking (turn()).
  *
  * Every PERIOD_MS, on its own thread: the values now (current()), compared with what
  * the relay last accepted; a changed one is sent as "put <key> <value>", a gone one
@@ -76,21 +77,34 @@ final class SharedState {
             } catch (InterruptedException e) {
                 return;
             }
-            // only for the log, and only where the CarPlay half runs
-            if (HmgApiEntry.sCarPlay != null && EvDriveLog.output() != EvDriveLog.OUT_NONE) {
-                hearCarPlay(Relay.sTransport);
+            next = turn(next, Relay.sTransport);
+        }
+    }
+
+    /** One turn of the thread, every HEAR_MS at most; a round when it's due (next). Returns when the next one is. */
+    static long turn(long next, Relay.Transport relay) {
+        if (HmgApiEntry.sCarPlay != null) {   // the CarPlay half runs
+            // The logger, the model sender and LiveData ask for the packet the temperature is in
+            // too (pollNav shares it), but with the log and learning off and no Android Auto
+            // session none of them runs. The answer comes later: for a round after this one.
+            if (HmgApiEntry.on("carplay_learned_consumption")) {
+                EvCar.pollNav();
             }
-            if (EvCar.now() < next) {
-                continue;
-            }
-            next = EvCar.now() + PERIOD_MS;
-            LearnedBackup.sync();   // never throws; first, so a restored value is shared at once
-            try {
-                sync(current(), Relay.sTransport);
-            } catch (Throwable t) {
-                Log.w(TAG, "shared state: " + t);
+            if (HmgApiEntry.evLogOn()) {   // only for the log
+                hearCarPlay(relay);
             }
         }
+        if (EvCar.now() < next) {
+            return next;
+        }
+        next = EvCar.now() + PERIOD_MS;
+        LearnedBackup.sync();   // never throws; first, so a restored value is shared at once
+        try {
+            sync(current(), relay);
+        } catch (Throwable t) {
+            Log.w(TAG, "shared state: " + t);
+        }
+        return next;
     }
 
     /** The values to share now (null: none, the relay should forget it). Any thread. */

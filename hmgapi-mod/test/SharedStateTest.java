@@ -9,8 +9,8 @@ import java.util.Map;
  * Host test for what GPM hands the relay service (hmgapi-mod/test/run.sh):
  *  - SharedState: the DC curve as Maps gets it (block 4.1), and the requests that bring
  *    the relay's copy up to date: only changes, a forget once, a relay that isn't up;
- *  - consumption: what Apple Maps' figures are adjusted by, learned and cold, and what the
- *    CarPlay half tells, handed to the EV log;
+ *  - consumption: what Apple Maps' figures are adjusted by, learned and cold (the cold with
+ *    nothing else running too), and what the CarPlay half tells, handed to the EV log;
  *  - Precond.SharedJournal: the local journal still decides, the relay's copy is best
  *    effort, and a copy left by an earlier process makes the next one cancel.
  */
@@ -63,6 +63,65 @@ public final class SharedStateTest {
                 throw new IllegalStateException("no files dir");
             }
             owned = o;
+        }
+    }
+
+    /** the car's battery packet (outside temperature raw), answered at once, and how often it was asked for */
+    static final class Packet extends com.hkmc.cluster.NavigationCluster {
+        final com.hkmc.cluster.NavigationClusterListener listener;
+        int asked, raw;
+
+        Packet(int raw) throws Exception {
+            super(null);
+            this.raw = raw;
+            listener = (com.hkmc.cluster.NavigationClusterListener) field("sNavListener").get(null);
+        }
+
+        @Override
+        public void requestBatteryInfoReq() {
+            asked++;
+            listener.onHandleBatteryInfoResp(new int[] {0, 5, 20000, 0, raw, 0, 300, 0});
+        }
+    }
+
+    static java.lang.reflect.Field field(String name) throws Exception {
+        java.lang.reflect.Field f = EvCar.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /**
+     * The cold with nobody else asking the car for the temperature: "EV logs" and "Learn this
+     * car" off and no Android Auto session (nothing of theirs runs in this test).
+     */
+    static void coldAlone() throws Exception {
+        Packet car = new Packet(66);   // 66 * 0.5 - 40 = -7 C
+        field("sNavCluster").set(null, car);
+        Relay1 relay = new Relay1();
+        long due = EvCar.now() + SharedState.PERIOD_MS;
+        check("no CarPlay half: the car isn't asked", SharedState.turn(due, relay) == due && car.asked == 0);
+        HmgApiEntry.sCarPlay = new HmgApiEntry();
+        try {
+            ModTest.settings("ev_log", false, "model_learning", false, "carplay_learned_consumption", false);
+            check("its setting off: not asked either, nor what CarPlay told (no log)",
+                    SharedState.turn(due, relay) == due && car.asked == 0 && relay.got.isEmpty());
+            ModTest.settings("ev_log", false, "model_learning", false);
+            check("log and learning off: asked before the first round", !HmgApiEntry.evRowsOn()
+                    && SharedState.turn(due, relay) == due && car.asked == 1 && relay.got.isEmpty());
+            check("... so the round has the cold", SharedState.turn(EvCar.now(), relay) > EvCar.now()
+                    && relay.got.contains("put consumption 1 - 0 47.6 -7"));
+            ModTest.settings("ev_log", true);
+            relay.got.clear();
+            SharedState.turn(due, relay);
+            check("log on: what CarPlay told is asked for, between rounds", relay.got.toString().equals("[hear carplay]"));
+            check("the car asked no more often than pollNav allows", car.asked == 1);
+        } finally {
+            HmgApiEntry.sCarPlay = null;
+            HmgApiEntry.sMod = null;
+            field("sNavCluster").set(null, null);
+            field("sNavPolledAt").setLong(null, 0);
+            field("sNavPacketAt").setLong(null, 0);
+            SharedState.resetForTest();
         }
     }
 
@@ -152,6 +211,7 @@ public final class SharedStateTest {
         check("unreadable: the last one", SharedState.coldC(Float.NaN) == 2);
         SharedState.resetForTest();
         check("shared with the rest", "1 - 0 0.0 -".equals(SharedState.current().get("consumption")));
+        coldAlone();
 
         // ---- what the CarPlay half tells, to the EV log
         final String[] said = {"ok 4 0 74000 57300 77400 312 325 0.981 45.9 -1"};
