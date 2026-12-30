@@ -242,7 +242,7 @@ public final class HmgApiEntry extends ModEntry {
      * Whether Maps' route data is read (Precond): for preconditioning, and for ChargeLearn,
      * which learns the car's DC charging only at a charger whose power Maps gave. So learning
      * goes on with preconditioning off, and on the EVs preconditioning isn't for (precondOn);
-     * nothing is started then (PrecondCore.Switch).
+     * nothing is started then (PrecondCore.Switch, and Precond.HmgVehicle refuses to send it).
      */
     static boolean routeDataOn() {
         return precondOn() || on("model_learning");
@@ -539,7 +539,19 @@ public final class HmgApiEntry extends ModEntry {
         mod.hook(cl, "gpm.receiver_service.disconnected", ended);
         hookSensorShutdown(mod, cl);
 
-        mod.hook(cl, "gpm.navigation_status.next_turn", new MethodHook() {
+        mod.hook(cl, "gpm.navigation_status.next_turn", nextTurnHook());
+        mod.hook(cl, "gpm.navigation_status.status", navStatusHook());
+        mod.log("EV routing hooks in " + app.processName + " (energy model "
+                + (mod.settingBoolean("energy_model", true) ? "on" : "off") + ", preconditioning "
+                + (precondOn() ? "on" : "off") + ", EV log "
+                + (!mod.settingBoolean("ev_log", true) ? "off" : evLogUsbOnly() ? "on (USB drive only)" : "on") + ", learning "
+                + (mod.settingBoolean("model_learning", true) ? "on" : "off") + ", live data "
+                + (mod.settingBoolean("live_data", true) ? "on" : "off") + ")");
+    }
+
+    /** gpm.navigation_status.next_turn: Maps' route data (event EV_NAV_DUMP) to Precond, while it's read (routeDataOn) */
+    static MethodHook nextTurnHook() {
+        return new MethodHook() {
             @Override
             protected void beforeHookedMethod(Param p) {
                 // (road, side, event, image, angle, number)
@@ -548,21 +560,19 @@ public final class HmgApiEntry extends ModEntry {
                     Precond.onNavDump((String) p.args[0]);
                 }
             }
-        });
-        mod.hook(cl, "gpm.navigation_status.status", new MethodHook() {
+        };
+    }
+
+    /** gpm.navigation_status.status: whether Maps guides, to Precond, while the route is read (routeDataOn) */
+    static MethodHook navStatusHook() {
+        return new MethodHook() {
             @Override
             protected void beforeHookedMethod(Param p) {
                 if (p.args[0] instanceof Integer && routeDataOn()) {
                     Precond.onNavStatus(((Integer) p.args[0]).intValue());
                 }
             }
-        });
-        mod.log("EV routing hooks in " + app.processName + " (energy model "
-                + (mod.settingBoolean("energy_model", true) ? "on" : "off") + ", preconditioning "
-                + (precondOn() ? "on" : "off") + ", EV log "
-                + (!mod.settingBoolean("ev_log", true) ? "off" : evLogUsbOnly() ? "on (USB drive only)" : "on") + ", learning "
-                + (mod.settingBoolean("model_learning", true) ? "on" : "off") + ", live data "
-                + (mod.settingBoolean("live_data", true) ? "on" : "off") + ")");
+        };
     }
 
     /**

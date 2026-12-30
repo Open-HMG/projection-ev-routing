@@ -30,7 +30,8 @@ import java.util.concurrent.TimeUnit;
  * The mod's "preconditioning" setting turns it off; so does the car's own
  * "battery conditioning" EV setting (HEV EV_BATTERYCONDITIONING). With the mod's setting off
  * and "Learn this car" on, the route is still read (HmgApiEntry.routeDataOn), for the
- * charger's power: PrecondCore then starts nothing (PrecondCore.Switch). Requests preconditioning for the next
+ * charger's power: PrecondCore then starts nothing (PrecondCore.Switch), and HmgVehicle
+ * refuses to send a start. Requests preconditioning for the next
  * stop when it is a charging stop above the minimum power (the mod's
  * settings, PrecondCore.Config; 50 kW by default).
  *
@@ -48,6 +49,8 @@ public final class Precond {
     private static boolean sLoggedParseError;
     /** the thresholds from the mod's settings (configure), for a core made later */
     private static volatile PrecondCore.Config sConfig = PrecondCore.DEFAULT_CONFIG;
+    /** the car, for the core made at the first session; the host test puts one with fake reads here */
+    static volatile PrecondCore.Vehicle sVehicle = new HmgVehicle();
 
     private Precond() {}
 
@@ -277,7 +280,7 @@ public final class Precond {
             HandlerThread t = new HandlerThread(TAG);
             t.start();
             Handler h = new Handler(t.getLooper());
-            sCore = new PrecondCore(new HmgVehicle(), new SharedJournal(new FileJournal(dir), null),
+            sCore = new PrecondCore(sVehicle, new SharedJournal(new FileJournal(dir), null),
                     new PrecondCore.Logger() {
                         @Override
                         public void log(String msg) {
@@ -486,6 +489,10 @@ public final class Precond {
      *   Cancel   (65 2047, 66 1023, 62 = 0,0) -> conditioning stop
      * HMG-API 1.0.0 sends the route values as given and checks the car before
      * a start; see docs/HMG-API-COMPARISON.md.
+     *
+     * A start is refused here too while preconditioning is off or the car isn't one it is
+     * for (HmgApiEntry.precondOn): the route reaches PrecondCore then as well, for learning.
+     * Route values (sent only after a start) and the stop aren't, so a cancel always goes out.
      */
     static final class HmgVehicle implements PrecondCore.Vehicle {
         private int km = -1;
@@ -532,6 +539,9 @@ public final class Precond {
                 if (values[0] == 2 && values[1] == 3) {
                     if (km < 0 || km > PrecondCore.KM_MAX || min < 0 || min > PrecondCore.MIN_MAX) {
                         throw new IllegalStateException("start without route values");
+                    }
+                    if (!HmgApiEntry.precondOn()) {
+                        throw new IllegalStateException("automatic preconditioning is off, or not for this car");
                     }
                     Relay.call("start " + km + " " + min);
                     started = true;

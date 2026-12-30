@@ -4,6 +4,8 @@
 #    ScaleTest) against the mod's classes: the shared logic, and the EV log row
 #    and model scaling with the mod's EvCar / EvModelSender in place
 #  - PrecondConfigTest: the preconditioning thresholds from the mod's settings
+#  - PrecondRouteTest: the navigation hooks through Precond to the relay: the route is read
+#    with preconditioning off (or on another EV), and nothing is started
 #  - SocCurveTest: the battery % curve message (sensor 26), as Maps reads it
 #  - ModTest: Precond's HMG-API vehicle (start / route / stop to the relay),
 #    sensor 23, EvCar without a hook map
@@ -34,23 +36,24 @@ PKG=com/google/android/projection/protocol
 OUT=build/hmgapi-test
 rm -rf "$OUT" && mkdir -p "$OUT/classes"
 
-# the shim's Log/SystemClock/Binder/Parcel first, then the mod's classes over the shared ones
+# the shim's Log/SystemClock/Binder/Parcel/Handler first, then the mod's classes over the shared ones
 javac -nowarn -d "$OUT/classes" -cp "$ANDROID_JAR:$RT:$CLIENT" \
     gpm-ev/test/shim/android/util/Log.java gpm-ev/test/shim/android/os/SystemClock.java \
     hmgapi-mod/test/shim/android/os/Binder.java hmgapi-mod/test/shim/android/os/Parcel.java \
+    hmgapi-mod/test/shim/android/os/Handler.java hmgapi-mod/test/shim/android/os/HandlerThread.java hmgapi-mod/test/shim/android/os/Looper.java hmgapi-mod/test/shim/android/os/SystemProperties.java \
     gpm-ev/src/$PKG/NavProto.java gpm-ev/src/$PKG/PrecondCore.java gpm-ev/src/$PKG/EvRowAgg.java \
     gpm-ev/src/$PKG/EvLogger.java gpm-ev/src/$PKG/EvModelTemplate.java gpm-ev/src/$PKG/EvDriveLog.java gpm-ev/src/$PKG/EvUsbFeed.java gpm-ev/src/$PKG/RoadLearn.java \
     gpm-ev/src/$PKG/ChargeLearn.java gpm-ev/src/$PKG/ChargeCurve.java gpm-ev/src/$PKG/ChargerAhead.java gpm-ev/src/$PKG/CanDb.java gpm-ev/test/ChargerAheadTest.java \
     hmgapi-mod/src/$PKG/*.java \
     gpm-ev/stubs/com/hkmc/cluster/NavigationCluster.java gpm-ev/stubs/com/hkmc/cluster/NavigationClusterListener.java \
     gpm-ev/test/PrecondTest.java gpm-ev/test/SenderRowTest.java gpm-ev/test/EvLogTest.java gpm-ev/test/ScaleTest.java gpm-ev/test/RoadLearnTest.java gpm-ev/test/ChargeLearnTest.java \
-    hmgapi-mod/test/ModTest.java hmgapi-mod/test/CanDbTest.java hmgapi-mod/test/SocCurveTest.java hmgapi-mod/test/WinterTest.java hmgapi-mod/test/NativeCheckTest.java hmgapi-mod/test/SitesCheckTest.java hmgapi-mod/test/PrecondConfigTest.java hmgapi-mod/test/SharedStateTest.java \
+    hmgapi-mod/test/ModTest.java hmgapi-mod/test/CanDbTest.java hmgapi-mod/test/SocCurveTest.java hmgapi-mod/test/WinterTest.java hmgapi-mod/test/NativeCheckTest.java hmgapi-mod/test/SitesCheckTest.java hmgapi-mod/test/PrecondConfigTest.java hmgapi-mod/test/PrecondRouteTest.java hmgapi-mod/test/SharedStateTest.java \
     hmgapi-mod/test/LearnedBackupTest.java hmgapi-mod/test/shim/android/app/ActivityThread.java \
     hmgapi-mod/service/src/dev/egmp/aaev/RelayService.java hmgapi-mod/test/RelayTest.java \
     carplay/src/java/org/egmp/carplay/ev/app/ModelContracts.java hmgapi-mod/test/ContractTest.java
 CP="$REPO/$OUT/classes:$RT:$CLIENT:$ANDROID_JAR"
 # from gpm-ev/, where egmp's tests find ../tools/evlog_schema.json
-for t in PrecondTest PrecondConfigTest SenderRowTest EvLogTest ScaleTest RoadLearnTest ChargeLearnTest ModTest CanDbTest SocCurveTest WinterTest SharedStateTest LearnedBackupTest ChargerAheadTest; do
+for t in PrecondTest PrecondConfigTest PrecondRouteTest SenderRowTest EvLogTest ScaleTest RoadLearnTest ChargeLearnTest ModTest CanDbTest SocCurveTest WinterTest SharedStateTest LearnedBackupTest ChargerAheadTest; do
     rc=0
     (cd gpm-ev && java -cp "$CP" com.google.android.projection.protocol.$t) > "$OUT/$t.log" 2>&1 || rc=$?
     grep -v "not found by name; using" "$OUT/$t.log" || true
