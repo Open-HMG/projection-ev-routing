@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Package audit and actual NEMESIS lifecycle scripts against an isolated fake HU."""
 from pathlib import Path
-import hashlib,json,os,shutil,subprocess,sys,tempfile,zipfile,unittest,configparser
+import hashlib,json,os,re,shutil,struct,subprocess,sys,tempfile,zipfile,unittest,configparser
 R=Path(__file__).resolve().parents[1];CONFIG=json.loads((R/'release.json').read_text());STAGE=R/'out/nemesis-stage'
 MOCK=r'''import sys,os,json,hashlib,zipfile,shutil
 from pathlib import Path
@@ -168,4 +168,21 @@ class Package(unittest.TestCase):
    self.assertIn('path=packages/'+stem+'-nemesis-package.zip',z.read('NEMESIS.data').decode());self.assertEqual(z.read('packages/'+stem+'-nemesis-package.zip'),(R/'dist/testing'/(stem+'-nemesis-package.zip')).read_bytes())
   with zipfile.ZipFile(R/'dist'/(stem+'-source.zip')) as z:
    for n in z.namelist():self.assertFalse(any(x in Path(n).parts for x in ['out','dist','private','analysis','.git','__pycache__']));self.assertFalse(n.endswith(('.key','.apk','.odex','.so','.jar','.log')))
+class NextStop(unittest.TestCase):
+ """The reader of the iPhone's route is in the library this mod shares with egmp-aa-ev, and stays asleep in this one."""
+ def test_never_armed_here(self):
+  with zipfile.ZipFile(R/'dist'/('egmp-carplay-ev-routing-v'+CONFIG['version']+'.zip')) as z:
+   self.assertNotIn('precond_carplay',[s['key'] for s in json.loads(z.read('settings.json'))['settings']])
+   self.assertFalse([p for p in json.loads(z.read('mod.json'))['hooks']['points'] if 'init_info.route_guidance' in p])
+  self.assertIn('mod.settingString("precond_carplay","off")',(R/'src/java/org/egmp/carplay/ev/EvRouting.java').read_text())
+ def test_library_exports_and_imports(self):
+  so=(R/'out/libcarplayev.so').read_bytes();at,size,count=struct.unpack_from('<I',so,32)[0],*struct.unpack_from('<HH',so,46)
+  sections=[struct.unpack_from('<10I',so,at+i*size) for i in range(count)]
+  table=next(h for h in sections if h[1]==11);strings=sections[table[6]][4];names={True:[],False:[]}   # .dynsym and its .dynstr
+  for i in range(1,table[5]//16):
+   name,_,_,_,_,section=struct.unpack_from('<IIIBBH',so,table[4]+16*i);start=strings+name
+   names[section!=0].append(so[start:so.index(b'\0',start)].decode())
+  self.assertEqual(sorted(names[False]),['dlopen','dlsym'])
+  native=re.findall(r'public static native \w+ (\w+)\(',(R/'src/java/org/egmp/carplay/ev/app/NativeBridge.java').read_text())
+  self.assertEqual(sorted(names[True]),sorted('Java_org_egmp_carplay_ev_app_NativeBridge_'+n for n in native))
 if __name__=='__main__':unittest.main(verbosity=2)

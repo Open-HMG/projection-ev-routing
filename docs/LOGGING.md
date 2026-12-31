@@ -131,11 +131,11 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `trip_gen2_raw` | int | HEV 0x5a rear motor regen energy this drive, raw |
 | `hvac_raw` | number | HEV 0x4f live climate power, raw (~20 W/unit, inferred) |
 | `charge_state_raw` | int | HEV 0x07 charge state, raw (3 = not charging) |
-| `nav_active` | 0/1 | Android Auto navigation active |
+| `nav_active` | 0/1 | phone navigation active: Android Auto's, or the phone `precond_src` names |
 | `nav_rem_m`, `nav_rem_s` | number | navigation distance (m) and time (s) remaining |
 | `nav_charger` | 0/1 | the stop being tracked (the next stop) is a charging stop |
 | `nav_charger_kw` | number | that stop's charger power, kW |
-| `precond_state` | int | battery preconditioning state: `PrecondCore` 0 OFF … 8 ERROR ([PRECONDITIONING.md](PRECONDITIONING.md)) |
+| `precond_state` | int | battery preconditioning state: `PrecondCore` 0 OFF (the mod's preconditioning setting is off, or the EV isn't an E-GMP; the route is still read for learning) … 8 ERROR ([PRECONDITIONING.md](PRECONDITIONING.md)) |
 
 ### v2 columns
 
@@ -147,7 +147,7 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `speed_max_kph` | number | max of the 1 s speed samples in the row, km/h |
 | `alt_delta_m` | number | GPS altitude change since the file started, m (head unit GPS, last fix under 10 s old). Only the altitude is used; no position or fix time is logged |
 | `drive_mode_raw` | int | drive mode pushed by the BCM service: 0 default, 1 normal, 2 sport, 3 eco, 4 snow (`BCMConstants.DriveMode`) |
-| `bheat_pwr_raw` | int | HEV 0x43 live battery heater power, raw |
+| `bheat_pwr_raw` | int | HEV 0x43 live battery heater power, raw: 100 W per unit, 255 = no value (the column is the raw number, not watts, in every version) |
 | `fast_charging_raw` | int | HEV 0x28 FAST_CHARGING, raw |
 | `chg_sts_raw` | int | HEV 0x1d CHG_STS, raw |
 | `chg_quick_rem_min` | int | HEV 0x0f the car's own estimate of DC charging time remaining, min (matches the dash) |
@@ -172,8 +172,20 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `pwr_other_ecu_raw` | int | electronics power (HEV PWR_OTHER_ECU), raw |
 | `batt_comp_pwr_raw` | int | A/C compressor power used for battery cooling (HEV DATC_BATTERYCOMPPWRCON_W), raw |
 | `can_db_gen` | int | the car's CAN database generation (HMG-API's `framework.HevService.canDbGeneration`): 2 on E-GMP; below 2 the car sends the four above and not `hvac_raw`. Blank while not known (an HMG-API map without the point, the NEMESIS build) |
+| `precond_src` | string | whose route the `nav_*` and `precond_*` columns are: `aa` (Google Maps, Android Auto) or `cp` (Apple Maps, CarPlay). Empty without a route |
+| `cp_result` | int | CarPlay: what the unit answered to the last EV status sent to the iPhone (0 = sent) |
+| `cp_soc_pct` | number | CarPlay: charge sent, % |
+| `cp_energy_wh` | number | CarPlay: current energy sent, Wh |
+| `cp_capacity_wh` | number | CarPlay: capacity sent, Wh |
+| `cp_range_km` | number | CarPlay: range sent, km |
+| `cp_aux_w` | number | CarPlay: auxiliary power sent, W |
+| `cp_road_factor` | number | CarPlay: what the profile's ten consumption values were multiplied by for this car's learned road load (1 = as bundled) |
+| `cp_cold_wh_per_km` | number | CarPlay: what was added to those values for the cold, Wh/km |
+| `cp_arrival_wh` | number | CarPlay: the battery energy Apple Maps expects at the next stop, Wh. Only with "Precondition the battery for Apple Maps" on Watch only or On (off by default): otherwise the route isn't read and this stays empty |
 
-`precond_wait` is the check that held back the last start attempt (`PrecondCore.tryStart`):
+The `cp_*` columns are the CarPlay half's (it runs in another process and tells them through the relay service, which the log asks every 10 s). All are empty when no status went out in the last 30 s; one alone is empty when it wasn't known. They are in the HMG-API build only, and logs from before 0.9 don't have them: every tool here reads columns by name.
+
+`precond_wait` is the check that held back the last start attempt. In the HMG-API build the relay service decides, for both phones ([PRECONDITIONING.md](PRECONDITIONING.md)):
 
 | Code | Meaning |
 |---|---|
@@ -181,13 +193,23 @@ Raw columns (`_raw`) are logged as the car reports them where the unit isn't pro
 | `at_charger` | already within the arrival distance |
 | `too_far` | more than the start window away (`precond_window_min`) |
 | `start_limit` | this route's starts are used up (`precond_max_starts`) |
-| `journal` | the ownership journal can't be written |
-| `status_unreadable` | the car's READY, setting or indicator couldn't be read |
+| `journal` | the journal of running requests can't be written, or couldn't be read when the relay service started |
+| `status_unreadable` | the car's READY, setting or indicator couldn't be read, or HMG-API didn't answer who has the conditioning |
 | `hands_off` | the car is already conditioning, started by someone else |
 | `setting_off:<value>` | the car's own **Battery conditioning** EV setting isn't on (HEV `EV_BATTERYCONDITIONING`, 2 = on) |
 | `not_ready:<value>` | the car isn't READY (HEV `EV_RDY`, 1 = READY) |
 | `indicator:<value>` | the battery conditioning indicator read neither Off nor Active |
-| `not_verified` | the car interface check failed: NEMESIS build, the framework isn't the verified one; HMG-API build, the hook map lacks the reads or the `relay` service didn't answer |
+| `not_verified` | NEMESIS build only (and HMG-API builds before 0.9.0-beta.3): the car interface check failed |
+| `rerouting` | iPhone only: Apple Maps is loading or working out a route, so no start until it guides |
+| `old_data` | iPhone only: its last news is over 60 s old, too old to start by |
+| `restarted` | a request may have been running for this route when the relay service restarted: no other start on this route |
+| `settings_unreadable` | the mod's preconditioning settings couldn't be read yet |
+| `refused_warm` | HMG-API refused the start: the pack is warm already (the mod never asks to heat it anyway) |
+| `refused_hand` | HMG-API refused it: conditioning was stopped by hand, and automatic starts wait for a manual one or a new drive |
+| `refused_timeout` | HMG-API refused it: the car didn't take an earlier start in time, and automatic starts wait for a manual one or a new drive |
+| `refused_permission` | HMG-API refused it: the mod isn't allowed the conditioning command |
+| `refused` | HMG-API refused it for another reason (in the unit's log) |
+| `relay_down` | the relay service, which does the preconditioning, didn't answer for 30 s, or 75 s with no route |
 
 Climate values come from `IDATCService.getVRClimateStatus(flag)` (txn 0x29, a pure getter over the DATC service's caches; flags `DATCFlag` 2, 5, 6, 8, 9, 12, 13). Drive mode comes from a passive `IBCMListener` (the service pushes the cached mode on registration and every change); `getDriveMode()` is never called because it sends a MICOM request and can show the drive-mode pop-up.
 

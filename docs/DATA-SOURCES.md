@@ -100,7 +100,7 @@ Interpretation (inferred):
 | HEV `0x47`/`0x48 MCU_MG1/MG2MOTPOWER_WH`, `0x59`/`0x5a MCU_MG1/MG2GENPOWER_WH` | raw 2 bytes | inferred: front/rear motor drive and regen energy sums, Wh |
 | HEV `0x42 DATC_CLMTPWRSUM_W` | raw. MCanAPI logged `mFdClmtPwrSumWh: 1358` | climate energy this drive, Wh (inferred) |
 | HEV `0x49 LDC_LOADPWRSUMVAL` | raw. MCanAPI: 60 | 12 V/electronics energy sum (inferred Wh or 10 Wh) |
-| HEV `0x44 XEV_BATHEATPWRSUM_WH`, `0x43 XEV_BATHEATPWRMONCON_W` | raw | battery heater energy sum / live W |
+| HEV `0x44 XEV_BATHEATPWRSUM_WH`, `0x43 XEV_BATHEATPWRMONCON_W` | raw | battery heater energy sum / live power (0x43: 100 W per unit, 255 = no value) |
 | HEV `getDrivingHistory()` txn 0x2c → `int[]` | `HEVManager$DrivingHistoryIndex`: [1] GEN_POWER, [2] CLIMATE_POW_SUM, [3] LDC_LOAD_PWR_SUM | per-trip breakdown, the cached `mDrivingHistory` |
 | HEV `getCO2Rdc()` 0x2f → `int[]` | `CO2RdcIndex`: [1] CO2_RDC, [2] BMS_HEATPWRMONCON_W, [3] BMS_HEATPWRSUM_WH | battery-care energy |
 | HEV `getPwrConsumption()` 0x2e → int | not traced | probe it |
@@ -163,7 +163,7 @@ Neither has a getter on `ITM_HSCANService`, and hscan has no `dump()`. Pack max 
 
 - **Live**: HEV `0x4f DATC_CLMTPWRCNSMPTN_W`, pushed every ~100 ms (12k samples in 30 min, raw 0–56).
   - The EV app's `PwrConCli` (kW) read 0.48–0.74 while raw averaged ~26, so ~20 W/unit (inferred; the app may smooth or integrate).
-  - Also `0x41 DATC_PTCPWRCNSMPTNVAL` (PTC heater), `0x2a PWR_E_COMPRESSOR`, `0x43` battery heater W.
+  - Also `0x41 DATC_PTCPWRCNSMPTNVAL` (PTC heater), `0x2a PWR_E_COMPRESSOR`, `0x43` battery heater (100 W per unit).
   - The older `0x33`/`0x34` stay 0 on this CAN-FD car. That's why the earlier test saw zeros.
 - **Per-trip sums**: `0x42`, `0x49`, `0x44` and `getDrivingHistory()` (§1.2). These feed the EV app's driving / climate / electronics / battery-care screen.
 - **DATC state**: `IDATCService.getClimateInfo(int)` 0x26 (flag ints in `DATCFlag`), `IDATCListener.onDatcStatus(DatcStatus)` (push), and `onTemperatureInformation(FIFIFIFIFIFIFIFI)`. Cabin (in-car sensor) temp isn't decoded on GEN3. The set temp is in DatcStatus (driver set temp: hscan `CONVERT_CR_Datc_DrTempDispC` = raw × 0.5 + 14 °C on GEN3, internal only). hscan `getDATCStatus` 0x86 → `CF_Datc_OpSts`. A/C on/off: hscan `getAirConOnOffStatus` 0x1f.

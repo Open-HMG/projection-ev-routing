@@ -7,54 +7,128 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileOutputStream;
+import java.security.SecureRandom;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Automatic battery preconditioning while Google Maps (Android Auto) guides
- * to a DC fast charger. See docs/PRECONDITIONING.md.
+ * Google's app's half of the automatic battery preconditioning (docs/PRECONDITIONING.md):
+ * hands the relay service the route Google Maps guides on, and keeps its last answer for
+ * the EV log and the learners. What is started and stopped is decided there, for both
+ * phones (PrecondLoop, PrecondCore); nothing here talks to the car.
  *
- * Entry points (HMG-API build: called from HmgApiEntry's hooks, each wrapped
- * in a catch-all there too; none of them ever throws):
- *   onSessionStart(Context)  gpm.sensor_source.init (an AA connection): start
- *                            the thread, cancel a stale ownership journal
+ * Entry points (called from HmgApiEntry's hooks, each wrapped in a catch-all there too;
+ * none of them ever throws):
+ *   watch()                  GPM's process started and the route is read: the thread, so
+ *                            that a CarPlay route reaches the log and the learners too
+ *   onSessionStart(Context)  gpm.sensor_source.init (an AA connection): a new session
  *   onNavDump(String)        gpm.navigation_status.next_turn event 33: the
  *                            "S ..." / "P ..." route payloads, which the
  *                            Wireless CarPlay + Android Auto mod's library
  *                            patch hands over (without it there are none)
  *   onNavStatus(int)         gpm.navigation_status.status: AA NavigationState
+ *   check()                  a setting changed (Google's app only: HmgApiEntry.sInGpm)
  *   stop()                   gpm.receiver.destroy and
  *                            gpm.receiver_service.disconnected (AA session end)
  *
- * The mod's "preconditioning" setting turns it off; so does the car's own
- * "battery conditioning" EV setting (HEV EV_BATTERYCONDITIONING). Requests preconditioning for the next
- * stop when it is a charging stop above the minimum power (the mod's
- * settings, PrecondCore.Config; 50 kW by default).
+ * With the mod's "preconditioning" setting off and "Learn this car" on, the route is still
+ * read (HmgApiEntry.routeDataOn), for the charger's power: the relay then starts nothing.
  *
- * Everything runs on one HandlerThread; PrecondCore holds the logic.
+ * What is sent, and when: a changed state or stop at once, distances every 2 s at most, and
+ * everything again every 5 s while guiding, so that the relay knows this side is alive. With
+ * no Android Auto route it asks for the status every 30 s, or every 5 s during a CarPlay one.
+ * An answer is the status from before the line, so after a change it asks again in 1 s.
+ *
+ * Everything runs on one HandlerThread.
  */
 public final class Precond {
     static final String TAG = "EvPrecond";
-    private static final String JOURNAL_NAME = "evprecond.owned";
+    /** the ownership journal up to 0.9.0-beta.2; the relay service keeps it now */
+    private static final String OLD_JOURNAL = "evprecond.owned";
+    static final long REMAINING_MS = 2000, SOON_MS = 1000, HEARTBEAT_MS = 5000, IDLE_MS = 30 * 1000L;
+    /** an answer older than this says nothing any more: during a route, and asking every IDLE_MS */
+    static final long STATUS_MS = 30 * 1000L, STATUS_IDLE_MS = 75 * 1000L;
+    static final String RELAY_DOWN = "relay_down";
 
     private static final Object LOCK = new Object();
-    private static HandlerThread sThread;
     private static Handler sHandler;
-    private static volatile PrecondCore sCore;
-    private static boolean sTicking;
     private static boolean sLoggedParseError;
-    /** the thresholds from the mod's settings (configure), for a core made later */
-    private static volatile PrecondCore.Config sConfig = PrecondCore.DEFAULT_CONFIG;
+    /** the last answer, or what stands in for it; replaced whole, read from any thread */
+    static volatile Status sStatus = Status.none(PrecondCore.ST_OFF, 0, false);
+    private static volatile long sGoodForMs = STATUS_IDLE_MS;
+
+    // the handler thread's
+    private static AaFeed sFeed = new AaFeed(new SecureRandom());
+    private static Context sContext;
+    private static long sSentAt;
+    private static boolean sRelayDown;
 
     private Precond() {}
 
-    // ---- read-only getters for other components (e.g. a logger) ------------
+    /** One answer of the relay (RelayService has the fields). Immutable. */
+    static final class Status {
+        /** uptimeMillis, which stops while the unit sleeps, as the Handler's delay to the next question does */
+        final long at;
+        /** false: nobody asks at the moment, so it doesn't get old */
+        final boolean asking;
+        final String source, wait;
+        final int state, meters, seconds, kw, departureWh, chargeSeconds;
+        final boolean guiding, station, notice;
 
-    /** PrecondCore.ST_* (ST_OFF before the first AA session). */
+        private Status(long at, boolean asking, String source, int state, String wait, boolean guiding, int meters,
+                int seconds, boolean station, int kw, int departureWh, int chargeSeconds, boolean notice) {
+            this.at = at;
+            this.asking = asking;
+            this.source = source;
+            this.state = state;
+            this.wait = wait;
+            this.guiding = guiding;
+            this.meters = meters;
+            this.seconds = seconds;
+            this.station = station;
+            this.kw = kw;
+            this.departureWh = departureWh;
+            this.chargeSeconds = chargeSeconds;
+            this.notice = notice;
+        }
+
+        /** no route */
+        static Status none(int state, long at, boolean asking) {
+            return new Status(at, asking, "", state, state == PrecondCore.ST_ERROR ? RELAY_DOWN : "", false,
+                    -1, -1, false, -1, -1, -1, false);
+        }
+
+        /** null for anything but a status line of this version */
+        static Status parse(String line, long now) {
+            String[] w = line == null ? new String[0] : line.split(" ");
+            if (w.length < 13 || !"ok".equals(w[0]) || !"1".equals(w[1])) {
+                return null;
+            }
+            try {
+                return new Status(now, true, "-".equals(w[2]) ? "" : w[2], Integer.parseInt(w[3]),
+                        "-".equals(w[4]) ? "" : w[4], "1".equals(w[5]), number(w[6]), number(w[7]), "1".equals(w[8]),
+                        number(w[9]), number(w[10]), number(w[11]), "1".equals(w[12]));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        private static int number(String s) {
+            return "-".equals(s) ? -1 : Integer.parseInt(s);
+        }
+    }
+
+    // ---- read-only getters for other components (the EV log, the learners) ---------
+
+    /** The last answer; once it is too old (STATUS_MS): ST_ERROR, "relay_down", no route. */
+    private static Status status() {
+        Status s = sStatus;
+        return s.asking && SystemClock.uptimeMillis() - s.at > sGoodForMs ? Status.none(PrecondCore.ST_ERROR, s.at, true) : s;
+    }
+
+    /** PrecondCore.ST_* (ST_OFF before anything was asked). */
     public static int state() {
-        PrecondCore c = sCore;
-        return c == null ? PrecondCore.ST_OFF : c.state();
+        return status().state;
     }
 
     public static String stateName() {
@@ -62,76 +136,76 @@ public final class Precond {
     }
 
     public static boolean navActive() {
-        PrecondCore c = sCore;
-        return c != null && c.navActive();
+        return status().guiding;
     }
 
     /** Metres to the selected charger, else to the next stop; -1 unknown. */
     public static int remainingMeters() {
-        PrecondCore c = sCore;
-        return c == null ? -1 : c.remainingMeters();
+        return status().meters;
     }
 
     /** Seconds to the selected charger, else to the next stop; -1 unknown. */
     public static int remainingSeconds() {
-        PrecondCore c = sCore;
-        return c == null ? -1 : c.remainingSeconds();
+        return status().seconds;
     }
 
     public static boolean isCharger() {
-        PrecondCore c = sCore;
-        return c != null && c.isCharger();
+        return status().station;
     }
 
-    /** Charger power of that stop in kW (from Maps' W); -1 unknown. */
+    /** Charger power of that stop in kW; -1 unknown. */
     public static int chargerKw() {
-        PrecondCore c = sCore;
-        return c == null ? -1 : c.chargerKw();
+        return status().kw;
     }
 
-    /** Maps' planned departure energy at that charging stop, Wh; -1 unknown. */
+    /** The phone's planned departure energy at that charging stop, Wh; -1 unknown. */
     public static int chargerDepartureWh() {
-        PrecondCore c = sCore;
-        return c == null ? -1 : c.chargerDepartureWh();
+        return status().departureWh;
     }
 
-    /** Maps' planned charging time at that charging stop, s; -1 unknown. */
+    /** The phone's planned charging time at that charging stop, s; -1 unknown. */
     public static int chargerChargeSeconds() {
-        PrecondCore c = sCore;
-        return c == null ? -1 : c.chargerChargeSeconds();
+        return status().chargeSeconds;
     }
 
-    /** Why preconditioning is waiting (PrecondCore.waitCode); "" none. */
+    /** Why preconditioning is waiting (PrecondCore.waitCode, or "relay_down"); "" none. */
     public static String waitCode() {
-        PrecondCore c = sCore;
-        return c == null ? "" : c.waitCode();
+        return status().wait;
+    }
+
+    /** Whose route the getters above are about: "aa" (Google Maps), "cp" (Apple Maps), "" no route. */
+    public static String source() {
+        Status s = status();
+        return s.guiding ? s.source : "";
     }
 
     // ---- entry points ----------------------------------------------------------
 
-    /**
-     * The owner's thresholds (HmgApiEntry, from the mod's settings, at start and on
-     * every change). Applied on Precond's thread; the charging stop is picked again.
-     */
-    public static void configure(final PrecondCore.Config c) {
+    /** What an entry point does on the handler thread. */
+    private interface Step {
+        void run(long now) throws Exception;
+    }
+
+    private static void post(Handler h, final String what, final Step step) {
+        h.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    step.run(now());
+                } catch (Throwable t) {
+                    Log.w(TAG, what + " failed: " + t);
+                }
+            }
+        });
+    }
+
+    /** GPM's process started, and the route is read (HmgApiEntry.appLoaded). */
+    public static void watch() {
         try {
-            sConfig = c;
-            Handler h;
-            synchronized (LOCK) {
-                h = sHandler;
-            }
-            if (h == null) {
-                return;   // ensure() applies it when the core is made
-            }
-            h.post(new Runnable() {
+            post(ensure(), "watch", new Step() {
                 @Override
-                public void run() {
-                    try {
-                        sCore.setConfig(c, now());
-                        scheduleTick();
-                    } catch (Throwable t) {
-                        Log.w(TAG, "settings failed: " + t);
-                    }
+                public void run(long now) {
+                    ask(now);
                 }
             });
         } catch (Throwable t) {
@@ -139,9 +213,16 @@ public final class Precond {
         }
     }
 
-    public static void onSessionStart(Context ctx) {
+    public static void onSessionStart(final Context ctx) {
         try {
-            ensure(ctx);
+            post(ensure(), "session start", new Step() {
+                @Override
+                public void run(long now) {
+                    use(ctx);
+                    newSession();   // one whose end wasn't seen
+                    ask(now);
+                }
+            });
         } catch (Throwable t) {
             Log.w(TAG, "init failed: " + t);
         }
@@ -153,18 +234,10 @@ public final class Precond {
                     || (line.charAt(0) != 'S' && line.charAt(0) != 'P')) {
                 return;
             }
-            Handler h = ensure(null);
-            if (h == null) {
-                return;
-            }
-            h.post(new Runnable() {
+            post(ensure(), "dump", new Step() {
                 @Override
-                public void run() {
-                    try {
-                        handleDump(line);
-                    } catch (Throwable t) {
-                        Log.w(TAG, "dump failed: " + t);
-                    }
+                public void run(long now) {
+                    handleDump(line, now);
                 }
             });
         } catch (Throwable t) {
@@ -174,18 +247,12 @@ public final class Precond {
 
     public static void onNavStatus(final int status) {
         try {
-            Handler h = ensure(null);
-            if (h == null) {
-                return;
-            }
-            h.post(new Runnable() {
+            post(ensure(), "status", new Step() {
                 @Override
-                public void run() {
-                    try {
-                        sCore.onNavStatus(status, now());
-                        scheduleTick();
-                    } catch (Throwable t) {
-                        Log.w(TAG, "status failed: " + t);
+                public void run(long now) {
+                    if (sFeed.onNavStatus(status, now)) {
+                        sendFacts(now);
+                        next(SOON_MS);
                     }
                 }
             });
@@ -194,7 +261,24 @@ public final class Precond {
         }
     }
 
-    /** AA session end: cancel if we own a request. Waits up to 1.5 s. */
+    /**
+     * A setting changed while the route is read. The relay reads the settings itself (every
+     * 10 s during a route); this only keeps the status here going, or starts it.
+     */
+    public static void check() {
+        try {
+            post(ensure(), "check", new Step() {
+                @Override
+                public void run(long now) {
+                    ask(now);
+                }
+            });
+        } catch (Throwable t) {
+            // never disturb GPM
+        }
+    }
+
+    /** AA session end: the relay ends what it asked for on this route. Waits up to 1.5 s. */
     public static void stop() {
         try {
             Handler h;
@@ -205,14 +289,16 @@ public final class Precond {
                 return;
             }
             final CountDownLatch done = new CountDownLatch(1);
-            h.post(new Runnable() {
+            post(h, "stop", new Step() {
                 @Override
-                public void run() {
+                public void run(long now) {
                     try {
-                        sCore.stop(now());
-                        scheduleTick();  // keeps going only while cancelling
-                    } catch (Throwable t) {
-                        Log.w(TAG, "stop failed: " + t);
+                        newSession();
+                        boolean on = HmgApiEntry.routeDataOn();
+                        if (!on || !PrecondHub.CP.equals(sStatus.source)) {
+                            noRoute(on);
+                        }
+                        next(SOON_MS);   // what the relay made of it
                     } finally {
                         done.countDown();
                     }
@@ -232,50 +318,30 @@ public final class Precond {
         return SystemClock.elapsedRealtime();
     }
 
-    /** Any thread. Creates the thread and core once; returns the handler. */
-    private static Handler ensure(Context ctx) {
+    /** Any thread. Creates the thread once; returns the handler. */
+    private static Handler ensure() {
         synchronized (LOCK) {
             if (sHandler != null) {
                 return sHandler;
             }
-            if (ctx == null) {
-                ctx = appContext();
-            }
-            File dir = ctx == null ? null : ctx.getFilesDir();
             HandlerThread t = new HandlerThread(TAG);
             t.start();
-            Handler h = new Handler(t.getLooper());
-            sCore = new PrecondCore(new HmgVehicle(), new SharedJournal(new FileJournal(dir), null),
-                    new PrecondCore.Logger() {
-                        @Override
-                        public void log(String msg) {
-                            Log.i(TAG, msg);
-                        }
-                    });
-            final Context noticeCtx = ctx;
-            sCore.setNotice(new PrecondCore.Notice() {
-                @Override
-                public void show(String text) {
-                    toast(noticeCtx, text);
-                }
-            });
-            sThread = t;
-            sHandler = h;
-            h.post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        long n = now();
-                        sCore.setConfig(sConfig, n);
-                        sCore.recover(n);
-                        scheduleTick();
-                    } catch (Throwable t) {
-                        Log.w(TAG, "recover failed: " + t);
-                    }
-                }
-            });
+            sHandler = new Handler(t.getLooper());
+            sStatus = Status.none(PrecondCore.ST_OFF, SystemClock.uptimeMillis(), true);
             Log.i(TAG, "started");
-            return h;
+            return sHandler;
+        }
+    }
+
+    /** The app's context, once there is one (watch() comes before it): for the notice, and beta 2's journal goes. */
+    private static void use(Context ctx) {
+        if (ctx == null || sContext != null) {
+            return;
+        }
+        sContext = ctx;
+        File dir = ctx.getFilesDir();
+        if (dir != null) {
+            new File(dir, OLD_JOURNAL).delete();
         }
     }
 
@@ -302,8 +368,7 @@ public final class Precond {
         }
     }
 
-    private static void handleDump(String line) {
-        long n = now();
+    private static void handleDump(String line, long now) {
         NavProto.Dump d;
         try {
             d = NavProto.parse(line);
@@ -318,199 +383,93 @@ public final class Precond {
         if (d == null) {
             return;
         }
-        if (d.kind == 'S') {
-            sCore.onDestinations(d.destinations, n);
+        // a repeated stop list, and distances out of their turn, go with the next line or the heartbeat
+        boolean change = d.kind == 'S' ? sFeed.onDestinations(d.destinations, now) : sFeed.onRemaining(d.remaining, now);
+        if (sFeed.guiding() && (change || d.kind == 'P' && now - sSentAt >= REMAINING_MS)) {
+            sendFacts(now);
+            if (change) {
+                next(SOON_MS);
+            }
+        }
+    }
+
+    /** Tells the relay the session is over, and starts the next one's feed. */
+    private static void newSession() {
+        AaFeed old = sFeed;
+        sFeed = new AaFeed(new SecureRandom());
+        if (old.used()) {
+            exchange(old.bye());
+        }
+    }
+
+    private static void sendFacts(long now) {
+        sSentAt = now;
+        take(exchange(sFeed.line()));
+    }
+
+    /** The route as it is, or without one just the status. */
+    private static void ask(long now) {
+        use(appContext());
+        if (sFeed.guiding()) {
+            sendFacts(now);
         } else {
-            sCore.onRemaining(d.remaining, n);
+            take(exchange("precond"));
+        }
+    }
+
+    /** For the getters, ahead of the relay's own word: no route. on: somebody still asks. */
+    private static void noRoute(boolean on) {
+        sStatus = Status.none(!on || sStatus.state == PrecondCore.ST_OFF ? PrecondCore.ST_OFF : PrecondCore.ST_IDLE,
+                SystemClock.uptimeMillis(), on);
+    }
+
+    /** The relay's answer: kept for the getters, its notice shown; and when to ask next. */
+    private static void take(String answer) {
+        Status s = Status.parse(answer, SystemClock.uptimeMillis());
+        if ((s == null) != sRelayDown) {
+            sRelayDown = s == null;
+            Log.i(TAG, sRelayDown ? "the relay service doesn't answer" : "the relay service answers");
+        }
+        if (s != null) {
+            sStatus = s;
+        }
+        if (!sFeed.guiding() && sStatus.guiding && PrecondHub.AA.equals(sStatus.source)) {
+            noRoute(true);   // the relay hasn't got to the route's end yet, and we know better
+            next(SOON_MS);
+        } else {
+            next(sFeed.guiding() || PrecondHub.CP.equals(sStatus.source) ? HEARTBEAT_MS : IDLE_MS);
+        }
+        if (s != null && s.notice) {
+            toast(sContext, PrecondCore.SETTING_OFF_NOTICE);
+        }
+    }
+
+    /** null when the relay doesn't answer. Never logged: a line names its session and stops. */
+    private static String exchange(String line) {
+        try {
+            return Relay.sTransport.exchange(line);
+        } catch (Exception e) {
+            return null;
         }
     }
 
     private static final Runnable TICK = new Runnable() {
         @Override
         public void run() {
-            sTicking = false;
             try {
-                long n = now();
-                sCore.tick(n);
-                scheduleTick();
+                if (sFeed.guiding() || HmgApiEntry.routeDataOn()) {
+                    ask(now());
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "tick failed: " + t);
             }
         }
     };
 
-    /** Handler thread. Ticks every 5 s while guiding, owning or cancelling. */
-    private static void scheduleTick() {
-        if (sTicking || !sCore.busy()) {
-            return;
-        }
-        sTicking = true;
-        sHandler.postDelayed(TICK, PrecondCore.REFRESH_MS);
-    }
-
-
-    // ---- ownership journal -----------------------------------------------------
-
-    /** A small file in GPM's files dir: present = we may own a request. */
-    static final class FileJournal implements PrecondCore.Journal {
-        private final File file;
-
-        FileJournal(File dir) {
-            file = dir == null ? null : new File(dir, JOURNAL_NAME);
-        }
-
-        @Override
-        public boolean pending() throws Exception {
-            if (file == null) {
-                throw new IllegalStateException("no files dir");
-            }
-            return file.exists();
-        }
-
-        @Override
-        public void set(boolean owned) throws Exception {
-            if (file == null) {
-                throw new IllegalStateException("no files dir");
-            }
-            if (owned) {
-                FileOutputStream out = new FileOutputStream(file);
-                try {
-                    out.write('1');
-                    out.flush();
-                    out.getFD().sync();
-                } finally {
-                    out.close();
-                }
-            } else if (file.exists() && !file.delete()) {
-                throw new IllegalStateException("delete failed");
-            }
-        }
-    }
-
-    /**
-     * The journal in GPM's files dir (as before, and what decides), with a copy in the
-     * relay service (RelayService.State "journal"), so the mod's other processes can see
-     * that a request may be ours (#42: one preconditioning owner whichever phone is
-     * connected). The copy is best effort: the relay not answering never blocks a start
-     * or a cancel, and changes nothing the local journal decides. pending() is either one:
-     * a copy left by an earlier process makes the next one cancel (never start), as the
-     * local file does.
-     */
-    static final class SharedJournal implements PrecondCore.Journal {
-        private final PrecondCore.Journal local;
-        private final Relay.Transport relay;
-
-        /** relay null: Relay.sTransport, read at each call */
-        SharedJournal(PrecondCore.Journal local, Relay.Transport relay) {
-            this.local = local;
-            this.relay = relay;
-        }
-
-        @Override
-        public boolean pending() throws Exception {
-            boolean mine = local.pending();   // throws as before: no files dir, no automatic start
-            return mine || "ok 1".equals(ask("journal"));
-        }
-
-        @Override
-        public void set(boolean owned) throws Exception {
-            if (owned) {
-                local.set(true);   // recorded here before any transmission, as before
-                ask("journal 1");
-            } else {
-                ask("journal 0");
-                local.set(false);
-            }
-        }
-
-        /** the relay's answer, or null when it doesn't answer */
-        private String ask(String request) {
-            try {
-                return (relay != null ? relay : Relay.sTransport).exchange(request);
-            } catch (Throwable t) {
-                return null;
-            }
-        }
-    }
-
-    // ---- car access (HMG-API) ---------------------------------------------------
-
-    /**
-     * Reads through HMG-API's hook map (HmgCar: the car's HEV and BCM
-     * services by method and flag name, mapped per car and firmware), so no
-     * binder transaction number or firmware fingerprint is needed here.
-     *
-     * Writes go through HMG-API's reviewed "conditioning" command, which only
-     * a mod's own service may send: Relay hands them to this mod's "relay"
-     * service. PrecondCore's command profile maps onto it as:
-     *   Start    (65 km, 66 min, 62 = 2,3) -> conditioning auto-start <km> <min>
-     *   Maintain (65 km, 66 min every 5 s) -> conditioning route <km> <min>
-     *   Cancel   (65 2047, 66 1023, 62 = 0,0) -> conditioning stop
-     * HMG-API 1.0.0 sends the route values as given and checks the car before
-     * a start; see docs/HMG-API-COMPARISON.md.
-     */
-    static final class HmgVehicle implements PrecondCore.Vehicle {
-        private int km = -1;
-        private int min = -1;
-        private boolean started;
-
-        @Override
-        public boolean compatible() {
-            // the hook map has the reads, and the relay service answers
-            return HmgCar.ready() && Relay.ping();
-        }
-
-        @Override
-        public int readEnabled() throws Exception {
-            return HmgCar.hevStatus(HmgCar.flagBatteryConditioning());
-        }
-
-        @Override
-        public int readReady() throws Exception {
-            return HmgCar.hevStatus(HmgCar.flagReady());
-        }
-
-        @Override
-        public int readIndicator() throws Exception {
-            return HmgCar.batteryConditioningIndicator();
-        }
-
-        @Override
-        public void write(int transaction, int[] values) throws Exception {
-            if (transaction == PrecondCore.TX_ROUTE_KM && values.length == 1) {
-                km = values[0];
-                return;
-            }
-            if (transaction == PrecondCore.TX_REMAIN_MIN && values.length == 1) {
-                min = values[0];
-                // Maintain: the pair is complete once the minutes come
-                if (started && km >= 0 && km <= PrecondCore.KM_MAX
-                        && min >= 0 && min <= PrecondCore.MIN_MAX) {
-                    Relay.call("route " + km + " " + min);
-                }
-                return;
-            }
-            if (transaction == PrecondCore.TX_STATION && values.length == 2) {
-                if (values[0] == 2 && values[1] == 3) {
-                    if (km < 0 || km > PrecondCore.KM_MAX || min < 0 || min > PrecondCore.MIN_MAX) {
-                        throw new IllegalStateException("start without route values");
-                    }
-                    Relay.call("start " + km + " " + min);
-                    started = true;
-                    return;
-                }
-                if (values[0] == 0 && values[1] == 0) {
-                    started = false;
-                    Relay.call("stop");
-                    return;
-                }
-            }
-            throw new IllegalArgumentException("command outside the preconditioning profile");
-        }
-
-        @Override
-        public void pause(long ms) {
-            SystemClock.sleep(ms);
-        }
+    /** The next heartbeat or question, in place of the one that was due. */
+    private static void next(long ms) {
+        sGoodForMs = ms == IDLE_MS ? STATUS_IDLE_MS : STATUS_MS;
+        sHandler.removeCallbacks(TICK);
+        sHandler.postDelayed(TICK, ms);
     }
 }

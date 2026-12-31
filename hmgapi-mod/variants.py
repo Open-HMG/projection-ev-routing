@@ -5,7 +5,8 @@
                          the Wireless CarPlay + Android Auto mod (2.x or 3.x) are optional
                          requirements. With either one's CarPlay identification API the CarPlay
                          half (carplay/) runs; without (no iPhone), the Android Auto half runs
-                         alone. Neither needs a Wi-Fi chip for this mod. The 2.0 floor is because
+                         alone. CarPlay Identity (not released yet) needs no Wi-Fi chip; the
+                         Wireless mod itself does. The 2.0 floor is because
                          HMG-API before 2.0 reads an optional requirement as a plain one, and the
                          two providers conflict. Maps' route data (battery preconditioning):
                          Wireless 2.x's turn-by-turn library patch, Phone Turn-by-Turn's, or else
@@ -17,6 +18,14 @@
                          the energy model's recipe for the same library build, since HMG-API
                          applies one recipe per library for a mod. No "requires", and so no
                          CarPlay half. Each conflicts with the other.
+                         It is for HMG-API 1.x units (1.1.0 or newer: see standalone()), which
+                         can't take the full build. On 2.0 the
+                         full build does all of this without the Wireless mod too, and "replaces"
+                         this one: the catalogue offers it to this one's owners and swaps them. So
+                         don't list a 0.9 standalone in HMG-API's catalogue (2.0 owners would be
+                         offered both); its zip is for 1.x owners to install from USB. Its "hmgapi"
+                         stays open upwards on purpose: with an upper bound HMG-API's own update to
+                         2.0 would be refused, or this mod left not loading, before the swap.
 
   variants.py <full|standalone> <out dir>    writes mod.json and settings.json there
 """
@@ -25,7 +34,23 @@ import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = "egmp-aa-ev-standalone"
 # the CarPlay half's settings (the full build only)
-CARPLAY_SETTINGS = ("carplay_ev", "battery_capacity_wh_override")
+CARPLAY_SETTINGS = ("carplay_ev", "precond_carplay", "carplay_learned_consumption", "battery_capacity_wh_override")
+# what the other settings' descriptions say about CarPlay, and the standalone build's words for it
+STANDALONE_TEXTS = {
+    "preconditioning": [
+        ("Applies to Google Maps; for Apple Maps see the CarPlay setting. ", ""),
+        ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
+         "Phone Turn-by-Turn, or this mod's own Android Auto library patch",
+         "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch")],
+    "ev_connectors": [
+        ("The plugs Maps is told the car takes, on both phones (Google Maps and Apple Maps), which",
+         "The plugs Google Maps is told the car takes, which"),
+        (" An iPhone may need to be paired with the car again after a change.", "")],
+    "model_learning": [
+        (" (Apple Maps too, with its preconditioning setting on Watch only or On)", "")],
+    "ev_connector_nacs": [
+        (" Apple Maps needs the CarPlay Identity mod, and the iPhone may need to be paired with the car again.", "")],
+}
 # the CarPlay half's author (Isaac Wisdom, egmp-carplay-ev-routing): credited where it's in the build
 CARPLAY_AUTHORS = ("isaacwisdom",)
 
@@ -38,8 +63,10 @@ def standalone(mod, settings):
     mod["description"] = ("Wired or the car's own wireless Android Auto. Google Maps EV routing: battery, "
                           "charge curves, EV plugs, DC preconditioning. Built for E-GMP; other EVs learn as they go.")
     mod.pop("requires", None)
-    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x
-    mod["hmgapi"] = ">=1.0.0"
+    # no optional requirements, so nothing that needs HMG-API 2.0: it stays installable on 1.x.
+    # From 1.1.0 on: before it, every reading of the car took 3 s and came back as an error with
+    # the right values (HMG-API #145), so the relay service would never precondition
+    mod["hmgapi"] = ">=1.1.0"
     # the models it had (the first entry) only: the newer builds' products and firmware (the
     # rest) have maps on HMG-API 2.0 alone, and on 1.x it would install with its hooks off. On
     # 2.0 those cars take egmp-aa-ev, whose Wireless mod is optional (AwsomeFox on #60)
@@ -62,12 +89,9 @@ def standalone(mod, settings):
     for s in settings["settings"]:
         if s["key"] in CARPLAY_SETTINGS:
             continue
-        if s["key"] == "preconditioning":
-            old = ("Needs Maps' route data: from the Wireless CarPlay + Android Auto mod's turn-by-turn (2.x), "
-                   "Phone Turn-by-Turn, or this mod's own Android Auto library patch")
-            assert old in s["description"], "settings.json preconditioning text changed: update variants.py"
-            s = dict(s, description=s["description"].replace(old,
-                "Needs Maps' route data: from Phone Turn-by-Turn, or this build's own Android Auto library patch"))
+        for old, new in STANDALONE_TEXTS.get(s["key"], []):
+            assert old in s["description"], "settings.json %s text changed: update variants.py" % s["key"]
+            s = dict(s, description=s["description"].replace(old, new))
         keep.append(s)
     return mod, dict(settings, settings=keep)
 

@@ -5,6 +5,10 @@ Date: 2026-11-03. Compares the NEMESIS build of egmp-aa-ev (v0.2.1, `gpm-ev/`,
 the HMG-API mod in `hmgapi-mod/` (0.3.0). Everything here is off-car: nothing in
 the mod has run on a head unit yet.
 
+Updated for 0.9.0-beta.3 (HMG-API 2.0): the preconditioning rows and sections 3.1, 3.6, 3.7
+and 4. The other parts are as of the date above; since then a test build has run on one car
+(Android Auto, a US Ioniq 5).
+
 ## 1. What Google Maps gets, and from where
 
 | Routing data / feature | NEMESIS build | HMG-API built in | HMG-API mod (this port) |
@@ -16,10 +20,10 @@ the mod has run on a head unit yet.
 | Energy model (capacity, energy, charge curves, aux/HVAC, cold road load) every 5 s | `EvModelSender` | none ("its energy-model sender" stays the mod's, api-plan) | `EvModelSender`, same model and template |
 | Usable capacity learned from the BMS (energy / SOC) | yes | none | yes (same file in GPM's files dir, so it carries over from the NEMESIS build) |
 | Outside temperature for the aux table and cold road load | nav battery packet | reading `outside_temp` (climate control's) | nav battery packet, as before (same decode, verified against the dash) |
-| Automatic preconditioning to a DC charger > 50 kW within 1 h | `Precond` + raw HEV writes 62/65/66 on a sha256-verified framework | command `conditioning` (route values since 1.0.0) | `Precond` deciding, HMG-API's command sending (through the relay service), **real distance and minutes** with the HMG-API patch in `hmgapi-mod/hmg-api-patches/` |
+| Automatic preconditioning to a DC charger > 50 kW within 1 h | `Precond` + raw HEV writes 62/65/66 on a sha256-verified framework | command `conditioning` (route values since 1.0.0) | the relay service deciding (`PrecondCore`, one for Android Auto and CarPlay: [PRECONDITIONING](PRECONDITIONING.md#in-the-hmg-api-mod)), HMG-API's command sending, with the real distance and minutes |
 | Maps' route plan (destinations, charging stops, remaining distance/time: 0x8006/0x8007) | Leafia's `NAVDUMP` in `GpmNaviTBTManager` | events `aa_navigation_message`, to a mod's **app** only, from the Wireless mod's library patch | the same messages (event 33) read on `gpm.navigation_status.next_turn`; needs the Wireless CarPlay + Android Auto mod's turn-by-turn |
 | EV logs (1 s energy/speed, 5 s rows, charging, climate, drive mode, altitude, Maps plan) | `EvDriveLog` + root offload script | none | same logger in GPM; offload as a mod service with HMG-API's USB folder (`"usb": ["egmp-aa-ev-logs"]`) |
-| Off switch, settings | `persist.gpm.ev.off=1` | per-mod switch and settings page | HMG-API's switch, plus settings `energy_model`, `preconditioning`, `ev_log` and the preconditioning thresholds (minimum charger power, start window, arrival distance, starts per route), applied at once |
+| Off switch, settings | `persist.gpm.ev.off=1` | per-mod switch and settings page | HMG-API's switch, plus settings `energy_model`, `preconditioning`, `ev_log` and the preconditioning thresholds (minimum charger power, start window, arrival distance, starts per route), applied within about 10 seconds |
 | Firmware support | Leafia v1.0.5 on US 260507 only (md5-locked) | per-car hook maps | every E-GMP model HMG-API can map (Ioniq 5, EV6, Ioniq 6; `mod.json`), hooks wherever HMG-API has a map, the energy model only where a recipe matches and the EV check passes; the energy model on the Ioniq 5 US 260507 and Ioniq 6 US 260903 library builds |
 
 ## 2. Car data: what egmp reads and what HMG-API offers as readings
@@ -38,9 +42,9 @@ service, via `hmgapid vehicle`) cover only some of it:
 | BMS SOH (hscan) | log | `hv.health` | `framework.hscan_service.hv_health` |
 | Speed (hscan) | log, energy rate | `speed` | `framework.hscan_service.car_speed` |
 | Odometer (HEV) | log | `odometer` | `hev_status` + `framework.hev_flag.odometer` |
-| Battery conditioning setting (HEV 94) | precond on/off | `hv.conditioning` | `framework.hev_flag.battery_conditioning` |
-| EV ready (HEV 44) | precond guard | `hv.ready` | `framework.hev_flag.ev_ready` |
-| Conditioning indicator (BCM `getBattCondIndSta`) | **precond: Active / cancel confirmed** | — | BCM interface (mapped `as_interface`), method by name |
+| Battery conditioning setting (HEV 94) | precond on/off | `hv.conditioning` | that reading, in the relay service |
+| EV ready (HEV 44) | precond guard | `hv.ready` | that reading, in the relay service |
+| Conditioning indicator (BCM `getBattCondIndSta`) | **precond: Active / cancel confirmed** | `hv.conditioning_active` | that reading, in the relay service |
 | Charging state, fast charging, CHG_STS, target SOC AC/DC, quick-charge minutes, charge current, OBC/VCMS power, battery-heater power and trip energy sums (HEV) | log (charge curve research) | `charging` (one raw flag) | `hev_status` + HEVFlag by name (number fallback) |
 | Climate set temp, blower, mode, AC, auto, op state, unit (DATC) | log (HVAC model) | — | DATC interface (mapped `as_interface`), `getVRClimateStatus` by name |
 | Drive mode (BCM listener) | log | — | `framework.bcm_service.register_listener`, `TRANSACTION_onDriveModeChanged` by name |
@@ -66,13 +70,17 @@ the pack's minimum temperature is 21 °C or more on an Ioniq 5 (20 °C others; a
 word `warm` sends it anyway); the station event goes once, at the start; and a request
 is stopped if the car's indicator isn't on within 2 minutes (EV6 5), after which
 **automatic starts wait for a manual one**. egmp sends without `warm` (the BMS won't
-heat a warm pack), and a refusal or a timeout cancels for that charging stop
-(RelayTest). The timeout fits a request the car acts on at once, not egmp's, which asks
-up to an hour before the charger and lets the BMS time the heating: one early request
-the BMS holds off on locks automatic preconditioning out until a manual start. An
-HMG-API change (a routed automatic request waits for the car while its route values
-count down, and its own timeout doesn't latch) is the fix; until then a 20-30 minute
-window (`precond_window_min`) makes it less likely.
+heat a warm pack) and never a manual `start`. A refused start sent nothing to the car, so
+from 0.9.0-beta.3 it isn't cancelled and doesn't count: it is tried again 5 minutes later,
+and the EV log says why (`refused_warm`, `refused_hand`, ...). One refusal is cancelled,
+"the car's service failed": HMG-API also answers that when the car broke off in the middle
+of a start. After a timeout egmp is done with that charging stop.
+
+The timeout fitted a request the car acts on at once, not egmp's, which asks up to an hour
+before the charger and lets the BMS time the heating. HMG-API 1.1 changed it: with route
+values it counts only once the charger is 18 minutes away or less, and a new drive also ends
+the wait for a manual start. On 1.0 a 20-30 minute window (`precond_window_min`) still makes
+a timeout less likely.
 
 The rest of this section is in issues
 [#44](https://github.com/VysseCodes/HMG-API/issues/44) (core library recipe and raw
@@ -91,7 +99,7 @@ cache instead of two pollers:
 | `hv.capacity_nominal` (Wh) | HEV `BMS_EVENERGYCAPA` × 2 Wh | |
 | `hv.pack_temp_min` (°C) | nav battery packet `XEV_MIN_BATT_TEMP` | precondition decisions and charge-speed estimates |
 | `range` (km) | nav packet `VCU_DTE_BASE + VCU_DTE_ADD` | listed as missing in HMG-API's api-plan |
-| `hv.conditioning_active` (0/1) | BCM `getBattCondIndSta` | whether the car is actually conditioning (the `conditioning` command can't confirm it today) |
+| `hv.conditioning_active` (0/1) | BCM `getBattCondIndSta` | whether the car is actually conditioning. **HMG-API has it, since 1.0.0**; the relay service reads it, with `hv.ready` and `hv.conditioning` |
 | `charge.power_kw`, `charge.target_ac`, `charge.target_dc`, `charge.minutes_left` | hscan `getOBC_AcPwrDis` / HEV `VCMS_PWRDIS`, `TARGET_SOC_SLOW/QUICK`, quick-charge remaining | charging-stop planning |
 | `drive_mode` | BCM listener `onDriveModeChanged` (passive, never `getDriveMode`, which pops up) | consumption model |
 
@@ -150,14 +158,15 @@ confirmation) are routing logic, not plumbing; they stay in the mod. The log for
 
 ### 3.6 Behaviour differences in the port
 
-- **First conditioning command asks the owner** (HMG-API's default "ask first"): the
-  first automatic start is refused and a question appears on screen. `PrecondCore`
-  treats a failed start as it always did (cancel, then no more tries for that charging
-  stop), so after "Allow" preconditioning works from the next charging stop.
-- **A stop only ends egmp's own request.** HMG-API lets any mod stop conditioning, and
-  `PrecondCore` cancels after a refused start too. The relay service forwards a stop
-  only while egmp holds the request (recorded in its data folder; cleared when HMG-API
-  names another holder), so it never ends Launchpad's or the owner's.
+- **The conditioning command needs the owner's permission.** HMG-API 2.0 lists it with a
+  switch in "Apply these changes?" (on to start with). 1.x asks on screen at the first
+  automatic start, which is refused; after "Allow" the same route starts within 5 minutes.
+- **A stop only ends egmp's own request.** HMG-API lets any mod stop conditioning. The relay
+  service asks it who holds the request first, and sends a stop only when that is egmp, so
+  Launchpad's or the owner's goes on. Between the two calls is a gap of some milliseconds.
+- **A crash ends the request, too.** The relay service writes a journal before each start and
+  cancels what it finds there when it starts again; a phone's app that isn't heard for 30 s
+  has its request stopped.
 - **Hooks run only with a verified map**, or with "testing maps" on: the Ioniq 6 US
   260903 map is car-verified; the Ioniq 5 maps are `mapped` (260507) and `probed`
   (260903). In the HMG-API app: Settings → **Check the map on this car** (or a Car
@@ -177,12 +186,27 @@ confirmation) are routing logic, not plumbing; they stay in the mod. The log for
   firmware needs HMG-API's map plus a new recipe (`tools/mkrecipe.py --sites ...`)
   if its Android Auto library changed.
 
+### 3.7 What HMG-API can't see
+
+With "Precondition the battery for Apple Maps" on "Watch only" or "On", the mod changes two
+pointers of `libiap2session.so` in the CarPlay service's memory: the handler in the table row
+for message 0x5201, and the slot the route guidance start takes its packet builder from. No
+code and no file changes. This is outside HMG-API's native recipes, so HMG-API neither shows
+it nor reports a conflict. If another mod has changed either pointer, ours refuses, says so
+in the log, and the rest of CarPlay EV goes on. A mod that changes them after ours is not
+noticed unless it checks too.
+
+Off (the default), neither is touched. In HMG-API, a way for a mod to declare a change like
+this (library, symbol or place, what for) would let it show the change and find conflicts.
+
 ## 4. Checks run (off-car)
 
 - `sh hmgapi-mod/test/run.sh`: egmp's PrecondTest 82, SenderRowTest 4, EvLogTest 34,
-  ScaleTest 307 against the mod's classes; ModTest 19 (Precond → relay start / route /
-  stop through the real PrecondCore, sensor 23, no-map behaviour); RelayTest 18
-  (including: a stop is never sent for someone else's conditioning);
+  ScaleTest 307 against the mod's classes; ModTest (sensor 23, no-map behaviour); since
+  0.9.0-beta.3 preconditioning against HMG-API's own conditioning code and a simulated car
+  (PrecondSim: random drives, two phones, a crash at every write and command, and each safety
+  rule taken out in turn), the same from the CarPlay half's next stop on
+  (CpFactsContractTest), and RelayTest (who may ask what);
   HMG-API's script checker on the offload script; offload sandbox test 6; and
   `engine-test.sh`: the built mod through HMG-API's own engine on fake US Ioniq 5 units
   (NEEV23 and NEEV 260507, NEEV23 260903) and, when the checkout has its map, CEEV

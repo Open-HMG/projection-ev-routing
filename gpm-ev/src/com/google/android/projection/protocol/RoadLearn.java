@@ -110,6 +110,14 @@ final class RoadLearn {
         }
     }
 
+    /** The samples as they are, {sum, n}, without the shipped model's share that scale() adds; null when nothing is learned. */
+    static double[] learned() {
+        synchronized (LOCK) {
+            load();
+            return sEnabled && sN > 0 ? new double[] {sSum, sN} : null;
+        }
+    }
+
     /**
      * How many stretches the shipped model counts as: PRIOR for a car it was fitted to
      * (E-GMP), PRIOR_OTHER for another EV, whose road load starts from the Ioniq 5's and

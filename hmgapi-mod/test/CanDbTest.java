@@ -217,6 +217,16 @@ public final class CanDbTest {
         EvCar.cacheHev(0x24, 32);
         EvCar.cacheHev(0x33, 0);
         check("generation 2: 0x2a not used", EvModelSender.auxDrainRawW() == 0);
+        EvCar.cacheHev(0x43, 32);
+        check("generation 2: the battery heater is 100 W per unit", EvModelSender.auxDrainRawW() == 3200);
+        EvCar.cacheHev(0x4f, 26);
+        check("... with the climate's 20 W per unit", EvModelSender.auxDrainRawW() == 3720);
+        EvCar.cacheHev(0x43, 0xfe);
+        check("... up to 254 units", EvModelSender.auxDrainRawW() == 25920);
+        EvCar.cacheHev(0x43, 0xff);
+        check("... 255 is no value, not 25.5 kW", EvModelSender.auxDrainRawW() == 520);
+        EvCar.cacheHev(0x4f, 0xffff);
+        check("... and with no climate either: unknown", EvModelSender.auxDrainRawW() == -1);
         CanDb.set(0);
         EvCar.cacheHev(0x43, 0xff);
         check("below 2: the compressor (0x2a), not 0x4f, and not the electronics (0x24)", EvModelSender.auxDrainRawW() == 450);
@@ -229,12 +239,12 @@ public final class CanDbTest {
         check("below 2: the battery's cooling taken off, as road load learning does (96 - 4 x 5 units)",
                 EvModelSender.auxDrainRawW() == 760);
         EvCar.cacheHev(0x33, 0);
-        check("generation 0: 0x43's value from boot (0xff) isn't a heater drawing 255 W", EvModelSender.auxDrainRawW() == 960);
+        check("generation 0: 0x43's value from boot (0xff) isn't a heater drawing 25.5 kW", EvModelSender.auxDrainRawW() == 960);
         EvCar.cacheHev(0x2a, 0xffff);
         check("generation 0, compressor not sent: unknown (the heater isn't read)", EvModelSender.auxDrainRawW() == -1);
         CanDb.set(1);
         EvCar.cacheHev(0x2a, 96);
-        EvCar.cacheHev(0x43, 1200);
+        EvCar.cacheHev(0x43, 12);
         check("generation 1: the battery heater added, as on E-GMP", EvModelSender.auxDrainRawW() == 2160);
         EvCar.cacheHev(0x2a, 0xffff);
         check("generation 1, compressor not sent: the heater alone", EvModelSender.auxDrainRawW() == 1200);

@@ -75,6 +75,12 @@ public class RoadLearnTest {
         float want = (RoadLearn.PRIOR + 10 * 0.85f) / (RoadLearn.PRIOR + 10);
         check(Math.abs(RoadLearn.scale() - want) < 0.01f, "scale " + RoadLearn.scale() + " ~ " + want);
 
+        // the samples as they are, for the CarPlay half (SharedState.consumption)
+        double[] raw = RoadLearn.learned();
+        check(raw != null && raw[1] == 10 && Math.abs(raw[0] / raw[1] - 0.85) < 0.01, "learned(): 0.85 without the prior");
+        RoadLearn.resetForTest();
+        check(RoadLearn.learned() == null, "learned(): null when nothing is");
+
         // climate power is measured and taken out: same car with the heater on
         RoadLearn.resetForTest();
         s = new double[] {60000, 0};

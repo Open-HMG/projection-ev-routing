@@ -1,18 +1,11 @@
 package com.google.android.projection.protocol;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * Host test for the HMG-API mod's own pieces (hmgapi-mod/test/run.sh):
- *  - Precond.HmgVehicle: the real PrecondCore driving it through a route to a
- *    DC charger, with the reads faked and Relay's transport recorded, sends
- *    exactly start / route / stop to the relay service;
  *  - HmgApiEntry.withSensor: sensor 23 added once; HmgApiEntry.connectors: the plugs by
  *    region, or the owner's pick;
  *  - EvCar with HMG-API absent (no hook map on a desktop): every read is
  *    "unknown", nothing throws (the shared EvDriveLog row is SenderRowTest's).
- * Reuses PrecondTest's protobuf builders (gpm-ev/test).
  */
 public final class ModTest {
     static int passed, failed;
@@ -24,129 +17,6 @@ public final class ModTest {
             failed++;
             System.out.println("FAIL: " + name);
         }
-    }
-
-    /** the relay service, as Relay's transport sees it */
-    static final class FakeRelay implements Relay.Transport {
-        final List<String> requests = new ArrayList<String>();
-        String answer = "ok";
-
-        @Override
-        public String exchange(String request) {
-            requests.add(request);
-            return "ping".equals(request) ? "ok" : answer;
-        }
-
-        String drain() {
-            String s = String.join(" | ", requests);
-            requests.clear();
-            return s;
-        }
-    }
-
-    /** PrecondCore's vehicle: faked reads, HmgVehicle's writes */
-    static final class Car implements PrecondCore.Vehicle {
-        final Precond.HmgVehicle hmg = new Precond.HmgVehicle();
-        int enabled = 2, ready = 1, indicator = 0;
-
-        public boolean compatible() {
-            return true;
-        }
-
-        public int readEnabled() {
-            return enabled;
-        }
-
-        public int readReady() {
-            return ready;
-        }
-
-        public int readIndicator() {
-            return indicator;
-        }
-
-        public void write(int tx, int[] v) throws Exception {
-            hmg.write(tx, v);
-        }
-
-        public void pause(long ms) {
-        }
-    }
-
-    static void testWrites() throws Exception {
-        FakeRelay relay = new FakeRelay();
-        Relay.sTransport = relay;
-        Car car = new Car();
-        PrecondTest.FakeJournal journal = new PrecondTest.FakeJournal();
-        PrecondCore core = new PrecondCore(car, journal, new PrecondCore.Logger() {
-            public void log(String m) {
-                if (System.getenv("VERBOSE") != null) System.out.println("    EvPrecond: " + m);
-            }
-        });
-        long t = 1000000;
-        core.recover(t);
-        check("nothing sent before a route", relay.drain().isEmpty());
-
-        // Maps guides to a 150 kW charger 30 km / 20 min away
-        core.onNavStatus(1, t);
-        NavProto.Dump s = NavProto.parse(PrecondTest.sMsg(new Object[] {"x", PrecondTest.DC150}));
-        core.onDestinations(s.destinations, t);
-        NavProto.Dump p = NavProto.parse(PrecondTest.pMsg(new int[][] {{30000, 1200}}));
-        core.onRemaining(p.remaining, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        String sent = relay.drain();
-        check("start with the real distance and time: " + sent, sent.equals("start 30 20"));
-        check("owned after start", journal.owned);
-
-        // the car reports Active; each refresh keeps the values current
-        car.indicator = 1;
-        p = NavProto.parse(PrecondTest.pMsg(new int[][] {{25000, 1000}}));
-        core.onRemaining(p.remaining, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        sent = relay.drain();
-        check("refresh as route values: " + sent, sent.contains("route 25 17") && !sent.contains("start"));
-
-        // the route ends (guidance off): cancel
-        core.onNavStatus(2, t);
-        t += PrecondCore.REFRESH_MS;
-        core.tick(t);
-        sent = relay.drain();
-        check("cancel as one stop: " + sent, sent.equals("stop"));
-        check("no route values after the stop", !sent.contains("route"));
-
-        // another mod (or the owner) already conditioning: the start fails, so we never own it
-        Car car2 = new Car();
-        relay.answer = "err already conditioning (launchpad)";
-        boolean threw = false;
-        try {
-            car2.write(PrecondCore.TX_ROUTE_KM, new int[] {12});
-            car2.write(PrecondCore.TX_REMAIN_MIN, new int[] {9});
-            car2.write(PrecondCore.TX_STATION, new int[] {2, 3});
-        } catch (IllegalStateException e) {
-            threw = true;
-        }
-        check("a refused start throws (PrecondCore doesn't own it)", threw);
-        relay.answer = "ok";
-        relay.drain();
-
-        threw = false;
-        try {
-            new Precond.HmgVehicle().write(PrecondCore.TX_STATION, new int[] {2, 3});
-        } catch (IllegalStateException e) {
-            threw = true;
-        }
-        check("no start without route values", threw && relay.drain().isEmpty());
-
-        threw = false;
-        try {
-            new Precond.HmgVehicle().write(21, new int[] {1});
-        } catch (IllegalArgumentException e) {
-            threw = true;
-        }
-        check("anything outside the profile is refused", threw && relay.drain().isEmpty());
-        Relay.sTransport = Relay.LOCAL_SOCKET;
     }
 
     static void testSensor() {
@@ -179,6 +49,9 @@ public final class ModTest {
         check("the owner's pick wins over the region", java.util.Arrays.equals(HmgApiEntry.connectors("ccs1", "SU2IEV.IND.0000.V102.001.260430", mj), mj)
                 && HmgApiEntry.connectors("ccs2", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CCS2
                 && HmgApiEntry.connectors("chademo", "CVEV.USA.0000.V015.012.260507", mj)[0] == HmgApiEntry.CHADEMO);
+        check("the CarPlay half gets the same plugs", java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("auto", "CVEV.USA.0000.V015.012.260507", false), mj)
+                && java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("auto", "OSPEEV.BRA.0000.V100.001.260415", false), new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2})
+                && java.util.Arrays.equals(HmgApiEntry.carPlayPlugs("ccs1", "", true), new int[] {HmgApiEntry.CCS1, HmgApiEntry.J1772, HmgApiEntry.NACS}));
         check("NACS still adds to the region's pair",
                 java.util.Arrays.equals(HmgApiEntry.withConnector(HmgApiEntry.connectors("auto", "SU2IEV.IND.0000.V102.001.260430", mj), HmgApiEntry.NACS),
                         new int[] {HmgApiEntry.CCS2, HmgApiEntry.TYPE2, HmgApiEntry.NACS}));
@@ -211,6 +84,15 @@ public final class ModTest {
         public void shutdown() {}
     }
 
+    /** shutdown() after HMG-API 2.0's own hook: a hooked method reads as native */
+    public static class HookedSource {
+        public native void shutdown();
+    }
+
+    public static class StaticShutdown {
+        public static void shutdown() {}
+    }
+
     public static class NoShutdown {
         void shutdown() {}   // not public: not the one
     }
@@ -237,6 +119,9 @@ public final class ModTest {
     /** The shutdown guard: stop() waits for a send under way, and finds SensorSource.shutdown(). */
     static void testLifecycle() throws Exception {
         check("SensorSource.shutdown() found by name and shape", HmgApiEntry.sensorShutdown(FakeSource.class) != null);
+        check("... also when HMG-API has hooked it already (it reads as native)",
+                HmgApiEntry.sensorShutdown(HookedSource.class) != null);
+        check("... not a static one", HmgApiEntry.sensorShutdown(StaticShutdown.class) == null);
         check("... not a package-private one", HmgApiEntry.sensorShutdown(NoShutdown.class) == null);
         check("... nor a class without one", HmgApiEntry.sensorShutdown(Object.class) == null);
 
@@ -275,7 +160,6 @@ public final class ModTest {
         check("unit unknown", EvCar.climateUnitIsCelsius(1) == -1);
         check("no VIN", EvCar.vinModel().isEmpty());
         check("flag falls back to its 260507 number", HmgCar.flag("ENERGYMAP_1000MS", 0x31) == 0x31);
-        check("relay down: ping false", !Relay.ping());
         check("no car: the energy model stays off", EvCar.notAnEvWeFit() != null);
         // where the EV log's rows go, by the settings
         check("EV log on: files on the head unit", HmgApiEntry.evLogOutput(true, false) == EvDriveLog.OUT_FILE);
@@ -401,12 +285,55 @@ public final class ModTest {
         reply.recycle();
     }
 
+    /** the mod's settings as HMG-API hands them over; made without android.jar's constructor, which only throws */
+    static final class Settings extends org.json.JSONObject {
+        java.util.Map<String, Object> m;
+
+        @Override
+        public Object opt(String key) {
+            return m.get(key);
+        }
+    }
+
+    static void settings(Object... kv) throws Exception {
+        java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        Settings s = (Settings) ((sun.misc.Unsafe) f.get(null)).allocateInstance(Settings.class);
+        s.m = new java.util.HashMap<String, Object>();
+        for (int i = 0; i < kv.length; i += 2) {
+            s.m.put((String) kv[i], kv[i + 1]);
+        }
+        java.lang.reflect.Constructor<?> c = hmgapi.hook.ModContext.class.getDeclaredConstructor(
+                String.class, String.class, java.io.File.class, org.json.JSONObject.class);
+        c.setAccessible(true);
+        Object m = c.newInstance("egmp-aa-ev", "0", new java.io.File("."), s);
+        java.lang.reflect.Field on = hmgapi.hook.ModContext.class.getDeclaredField("enabled");
+        on.setAccessible(true);
+        on.set(m, true);
+        HmgApiEntry.sMod = (hmgapi.hook.ModContext) m;
+    }
+
+    /** Maps' route data is read for learning too, not only for preconditioning */
+    static void testRouteData() throws Exception {
+        try {
+            settings("preconditioning", false, "model_learning", true);
+            check("preconditioning off, learning on: the route is read, nothing may start",
+                    HmgApiEntry.routeDataOn() && !HmgApiEntry.precondOn());
+            settings("preconditioning", true, "model_learning", false);
+            check("preconditioning on, learning off: read", HmgApiEntry.routeDataOn() && HmgApiEntry.precondOn());
+            settings("preconditioning", false, "model_learning", false);
+            check("both off: not read", !HmgApiEntry.routeDataOn());
+        } finally {
+            HmgApiEntry.sMod = null;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        testWrites();
         testSensor();
         testLiveData();
         testNoHmgApi();
         testEvCheck();
+        testRouteData();
         testLifecycle();
         testChargeCurve();
         testBcmListener();

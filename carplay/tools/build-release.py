@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build native HMG-API releases and optional NEMESIS test wrappers. No OEM inputs."""
 from pathlib import Path
-import argparse,hashlib,json,os,re,shutil,subprocess,tempfile,zipfile
+import argparse,hashlib,json,os,platform,re,shutil,subprocess,tempfile,zipfile
 R=Path(__file__).resolve().parents[1]
 def run(*args):subprocess.run(list(map(str,args)),check=True)
 def md5(p):return hashlib.md5(p.read_bytes()).hexdigest()
@@ -24,11 +24,24 @@ def version_key(value):
  major,minor,patch,stage,number=m.groups()
  order={None:3,'alpha':0,'beta':1,'rc':2}
  return (int(major),int(minor),int(patch),order[stage],int(number or 0))
+def works(*args):return subprocess.run(list(map(str,args)),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+def host_tests(cc,out,rounds):
+ """src/native's reader of the iPhone's route (rg_*.c) on this machine, with the sanitizers its compiler has"""
+ probe=out/'sanitizer-probe.c';probe.write_text('int main(void){return 0;}\n')
+ for name,sanitize,args in [('rg_host_test','address,undefined',[rounds]),('rg_race_test','thread',['race'])]:
+  flags=['-fsanitize='+sanitize,'-fno-sanitize-recover=all'];starts=[]
+  if works(cc,*flags,probe,'-o',out/'sanitizer-probe'):
+   # as it is, or without address randomising (Linux): some ThreadSanitizers can't place their memory with it
+   starts=[p for p in ([],['setarch',platform.machine(),'-R']) if (not p or shutil.which(p[0])) and works(*p,out/'sanitizer-probe')]
+  if not starts:print('NOTE',name,'runs without -fsanitize='+sanitize+': '+str(cc)+" doesn't have it here",flush=True);flags=[];starts=[[]]
+  run(cc,'-std=gnu11','-O1','-g','-Wall','-Wextra',*flags,R/'tests/rg_host_test.c','-o',out/name,'-lpthread')
+  run(*starts[0],out/name,*args)
 def main():
  ap=argparse.ArgumentParser(description=__doc__)
  for arg in ('hmgapi-source','wireless-source','android-jar','d8-jar','json-jar','key'):ap.add_argument('--'+arg,required=True,type=Path)
  ap.add_argument('--java-home',type=Path,default=Path(os.environ.get('JAVA_HOME','/opt/homebrew/opt/openjdk@17')))
  ap.add_argument('--clang',default=os.environ.get('CLANG','clang'));ap.add_argument('--lld',default=os.environ.get('LLD','ld.lld'))
+ ap.add_argument('--host-cc',default=os.environ.get('HOST_CC','cc'),help="this machine's C compiler, for the host tests (default cc)");ap.add_argument('--fuzz-rounds',type=int,default=500000)
  a=ap.parse_args();up=a.hmgapi_source.resolve();java=a.java_home/'bin';out=R/'out';dist=R/'dist';out.mkdir(exist_ok=True);dist.mkdir(exist_ok=True)
  config=json.loads((R/'release.json').read_text());version=config['version'];name='egmp-carplay-ev-routing-v'+version
  testing=dist/'testing';testing.mkdir(exist_ok=True)
@@ -47,11 +60,12 @@ def main():
  run(a.clang,*arm,'-fPIC','-c',imports/'dl.c','-o',imports/'dl.o');run(a.lld,'-shared','-soname','libdl.so','-o',imports/'libdl.so',imports/'dl.o')
  run(a.clang,*arm,'-fPIC','-fvisibility=hidden','-I'+str(native/'compat'),*jni_flags,'-Wall','-Wextra','-Werror','-c',native/'bridge_jni.c','-o',out/'bridge_jni.o')
  run(a.lld,'-shared','--no-undefined','--hash-style=sysv','-z','now','-soname','libcarplayev.so','--build-id=none','-o',out/'libcarplayev.so',out/'bridge_jni.o',imports/'libdl.so')
+ host_tests(a.host_cc,out,a.fuzz_rounds)
  # ARM harness artifact is not shipped; tests can execute the real JNI code offline.
  run(a.clang,*arm,'-I'+str(native/'compat'),*jni_flags,'-c',R/'tests/jni_imports.c','-o',out/'jni_imports.o')
  run(a.lld,'-Ttext=0x02000000','-e','bridge_bind','-o',out/'bridge_jni_test.elf',out/'bridge_jni.o',out/'jni_imports.o')
- hmg=out/'hmg-classes';wireless_api=out/'wireless-api';oem=out/'oem-stubs';classes=out/'mod-classes';tests=out/'tests'
- for p in (hmg,wireless_api,oem,classes,tests):
+ hmg=out/'hmg-classes';wireless_api=out/'wireless-api';oem=out/'oem-stubs';classes=out/'mod-classes';tests=out/'tests';unit=out/'unit-tests'
+ for p in (hmg,wireless_api,oem,classes,tests,unit):
   if p.exists():shutil.rmtree(p)
  # as HMG-API's own build.sh compiles it (--release 8), which 2.0's source needs; this mod's stays Java 7
  compile_java(list((up/'core/runtime/java').rglob('*.java'))+list((up/'core/runtime/stubs').rglob('*.java')),hmg,[a.android_jar,a.json_jar],java,'8')
@@ -61,8 +75,12 @@ def main():
  compile_java(api_files,wireless_api,[a.android_jar],java)
  compile_java(list((R/'stubs').rglob('*.java')),oem,[a.android_jar],java)
  compile_java(list((R/'src/java').rglob('*.java')),classes,[hmg,wireless_api,oem,a.android_jar,a.json_jar],java)
- compile_java(list((R/'tests').glob('*.java')),tests,[classes,hmg,wireless_api,a.android_jar,a.json_jar],java)
+ next_stop=R/'tests/NextStopHost.java'
+ compile_java([p for p in (R/'tests').glob('*.java') if p!=next_stop],tests,[classes,hmg,wireless_api,a.android_jar,a.json_jar],java)
  run(java/'java','-cp',':'.join(map(str,[a.json_jar,classes,hmg,tests])),'org.egmp.carplay.ev.app.ProducerHost',R/'tests/fixtures/status.json',*[R/'vehicles'/entry['path'] for entry in config['profiles']])
+ # NextStop and AppProvider as they are, over the made-up unit: its classes come first
+ compile_java([next_stop,*(R/'tests/unit').rglob('*.java')],unit,[classes,hmg,oem,a.android_jar],java)
+ run(java/'java','-cp',':'.join(map(str,[unit,a.json_jar,classes,hmg,wireless_api,oem,a.android_jar])),'org.egmp.carplay.ev.app.NextStopHost',R/'vehicles'/config['profiles'][0]['path'])
  for folder,jar_name in [(hmg,'hmg-compile.jar'),(wireless_api,'wireless-api-compile.jar'),(oem,'oem-compile.jar'),(classes,'hooks-classes.jar')]:classjar(folder,out/jar_name)
  dex=out/'dex';dex.mkdir(exist_ok=True)
  run(java/'java','-cp',a.d8_jar,'com.android.tools.r8.D8','--min-api','18','--lib',a.android_jar,'--lib',(java/'javac').resolve().parents[1],'--classpath',out/'hmg-compile.jar','--classpath',out/'wireless-api-compile.jar','--classpath',out/'oem-compile.jar','--output',dex,out/'hooks-classes.jar')

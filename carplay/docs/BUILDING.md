@@ -1,6 +1,6 @@
 # Build
 
-Use a JDK, Clang + LLD, Python with pyelftools, HMG-API 1.1.0-rc.3 source, Wireless CarPlay + Android Auto 2.2.0-rc.4 source, an Android compile API JAR, R8/D8 and JSON-java (host tests). No OEM binaries are needed to compile/package the mod. Private stock-library inputs are optional for offline ARM tests and must never be distributed.
+Use a JDK, Clang + LLD, Python with pyelftools, HMG-API 1.1.0-rc.3 source, Wireless CarPlay + Android Auto 2.2.0-rc.4 source, an Android compile API JAR, R8/D8, JSON-java (host tests) and this machine's own C compiler (host tests of the route reader; `cc`, or `HOST_CC`). No OEM binaries are needed to compile/package the mod. Private stock-library inputs are optional for offline ARM tests and must never be distributed.
 
 ```sh
 python3 tools/build-release.py --hmgapi-source /path/to/HMG-API --wireless-source /path/to/hmgapi-wireless-carplay-aa --android-jar /path/to/android.jar --d8-jar /path/to/r8.jar --json-jar /path/to/json.jar --key /private/path/author.key --java-home /path/to/jdk --lld /path/to/ld.lld

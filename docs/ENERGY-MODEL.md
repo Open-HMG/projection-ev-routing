@@ -346,6 +346,26 @@ Not learned yet:
 - **Aux power by outside temperature (block 7):** needs patch points for its values.
 - **AC rates:** an AC session can't tell the car's on-board charger from the wall unit's limit.
 
+### What Apple Maps gets from it (CarPlay half)
+
+Only with **Apple Maps: use this car's learned consumption** on (`carplay_learned_consumption`). It is off by default until the figures are checked against Apple Maps' own arrival energy (`cp_arrival_wh`). While it is off, Apple Maps gets the profile's ten values as they are, without the cold.
+
+Apple Maps has no road load to scale: it takes ten consumption values, Wh/m ([carplay/docs/CONTRACTS.md](../carplay/docs/CONTRACTS.md)). The learned scale can't be used on them as it is, because it is relative to our model and not to those values. So `SharedState` shares a level instead, and the cold apart from it, as the relay's `consumption`:
+
+- **Level:** the model's battery Wh/km without climate and cold, the mean over 100, 110, 120, 130 and 140 km/h: `(r × (A + C v²) × 1.06 + 300 / v + 40) ÷ 3.6`, with r the plain mean of the stretches (not the scale above, which already counts the shipped model as 20).
+- **Factor:** `(20 + n × level ÷ B) ÷ (20 + n)`, with B the mean of the profile's last five values. The profile counts as 20 stretches, as the shipped model does. Clamped to 0.90–1.30: down only a little, since too low a figure means arriving with less than planned. All ten values get it.
+- **Cold:** the cold penalty above (`COLD_DELTA_A`) × 1.06 ÷ 3.6 × the scale, added to all ten values: about 46 Wh/km at −6.7 °C, 0 at 10 °C and above. The temperature has the same 3 °C hysteresis.
+
+After 41 stretches:
+
+| Car | r | Level | B | Factor |
+|---|---|---|---|---|
+| Ioniq 5 | 1.005 | 203.2 Wh/km | 209.1 | 0.981 |
+| Ioniq 6 | 1.13 | 184.3 | 181.9 | 1.009 |
+| EV6 | 0.88 | 177.0 | 209.1 | 0.897, sent as 0.90 |
+
+The EV6's profile has the Ioniq 5's values, so a normal EV6 already ends at the lower limit. With nothing learned and no cold the profile's values are sent byte for byte. **Not checked with an iPhone yet:** whether Apple Maps' energy on a cold or a learned car gets closer to the real one (`cp_road_factor`, `cp_cold_wh_per_km` and `cp_arrival_wh` in the [EV log](LOGGING.md) are there for that; `cp_arrival_wh` only with "Precondition the battery for Apple Maps" on Watch only or On, and it is off by default).
+
 ## On-car learning (DC charge curve)
 
 `ChargeLearn` (gpm-ev/src) learns how fast this car DC-charges, per 10 % SOC band, and the sender turns it into the 4.1 curve and the 8.1 tables Maps gets.
@@ -379,7 +399,7 @@ Replaying the 2022 EV6's logs (`EV_LOGS=<folder> sh gpm-ev/test/run.sh`, ChargeL
 ## Winter add-on and the block-4 test (test settings, 2026-11-21)
 
 **`winter_model`** (off by default) appends blocks Ford's sample doesn't have. They go after the model in the same sensor-23 message, and protobuf merges the second block 8 into the first. `EvModelSender.withWinter` rewrites the 2-byte length. The model plus the add-on is about 12.5 KB.
-- **6** `auxiliary_drain_at_time[0]`: the live climate power (HEV 0x4f × 20 W) plus the battery heater (HEV 0x43, W), in 100 W steps. A change of 400 W or more has to hold for 60 s before it is sent, because Maps re-routes when `6[0]` moves by 500 W or more.
+- **6** `auxiliary_drain_at_time[0]`: the live climate power (HEV 0x4f × 20 W) plus the battery heater (HEV 0x43 × 100 W, 255: no value), in 100 W steps. (Up to 0.9.0-beta.2 0x43 was taken as watts, 100 times too low. The 100 W step is how the car's own EV app reads it; no log has the heater running yet.) A change of 400 W or more has to hold for 60 s before it is sent, because Maps re-routes when `6[0]` moves by 500 W or more.
 - **8.2** `charging_curves_at_temperature`: the DC rows (350–50 kW, the Supercharger rows included), 13 points each, capped at the cold-pack limits from the logbook: 5 °C → 90 kW, 12 °C → 120 kW, 18 °C → 160 kW, and 22 °C → the warm curve. Maps picks a set by `1.8`, the live pack temperature. They are scaled to the learned capacity like 8.1. The learned charge curve isn't applied to them, because they are caps.
 - **10** `battery_preconditioning`: **assumed** E-GMP values, nothing measured:
   - target pack temperature 15 / 22 / 25 °C at 50 / 150 / 350 kW;

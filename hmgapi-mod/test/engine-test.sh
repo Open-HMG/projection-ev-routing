@@ -7,7 +7,7 @@
 # Auto settings are taken, and each library recipe parses and stays clear of
 # the Wireless mod's recipe for the same library build.
 # Both builds (hmgapi-mod/variants.py): egmp-aa-ev, beside the Wireless mod it requires, and
-# egmp-aa-ev-standalone, alone (no Wireless, no preconditioning). Then the two together:
+# egmp-aa-ev-standalone, alone (no Wireless, no CarPlay half). Then the two together:
 # HMG-API refuses that (their "conflicts").
 #   HMGAPI_SDK=<unpacked mod SDK> HMGAPI_MAPS=<HMG-API's maps/> WIRELESS=<the Wireless mod's folder> \
 #     sh hmgapi-mod/test/engine-test.sh
@@ -74,7 +74,7 @@ PY
 }
 eng() { set +e; out=$(HMGAPI_ROOT=$R HMGAPI_HOST=1 HMGAPI_PRODUCT=$P1 HMGAPI_ONEBIN=test_us java -cp "$CP" hmgapi.engine.Engine "$@" 2>&1); rc=$?; set -e; }
 
-PRODUCTS="NEEV23.USA.0000.V015.012.260507 NEEV.USA.0000.V015.012.260507 NEEV23.USA.0000.V016.010.260903"
+PRODUCTS="NEEV23.USA.0000.V015.012.260507 NEEV23SE.USA.0000.V015.012.260507 NEEV.USA.0000.V015.012.260507 NEEV23.USA.0000.V016.010.260903"
 # and every other E-GMP car whose map the SDK's HMG-API has
 for e in "kia/ev6/usa/260507 CVEV.USA.0000.V015.012.260507" "kia/ev6/can/260206 CVEV.CAN.0000.V015.010.260206" \
          "hyundai/neev/can/260206 NEEV.CAN.0000.V015.010.260206" "hyundai/ceev/usa/260903 CEEV.USA.0000.V016.010.260903"; do
@@ -177,10 +177,11 @@ check_mod() {
         # both builds precondition: the standalone one with its own route data patch
         has "$P: conditioning command" "conditioning" "$out"
         has "$P: relay service" "relay" "$out"
+        has "$P: the relay service's readings taken (RelayVehicle)" "reads hv.ready, hv.conditioning, hv.conditioning_active [$ID]" "$out"
         if [ $KIND = full ]; then
             # the CarPlay half's files (mod.json parts, patches.json): its four models only, each with its profile
             case $P in
-                NEEV23.*|NEEV.*) want=hyundai/ioniq-5 ;;
+                NEEV23.*|NEEV23SE.*|NEEV.*) want=hyundai/ioniq-5 ;;
                 CVEV.*) want=kia/ev6 ;;
                 CEEV.*) want=hyundai/ioniq-6 ;;
                 *) want= ;;
@@ -204,13 +205,26 @@ check_mod() {
         hasnt "$P: CarPlay EV routing off: no bridge" "libcarplayev" "$out"
         hasnt "$P: ... and no profile" "carplay.ev-routing" "$out"
         has "$P: ... the Android Auto half as before" "service  $ID/relay" "$out"
-        has "takes over from the CarPlay mod (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0']" \
+        has "takes over from the CarPlay mod and the standalone build (HMG-API's catalogue, #543)" "['egmp-carplay-ev-routing <1.0.0', 'egmp-aa-ev-standalone <1.0.0']" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("replaces"))' "$MOD/mod.json")"
         has "... and never runs beside it" "egmp-carplay-ev-routing" \
             "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conflicts"])' "$MOD/mod.json")"
         has "the CarPlay mod's capacity setting carried over: same key, a text default" "auto" \
             "$(python3 -c 'import json,sys; print([s["default"] for s in json.load(open(sys.argv[1]))["settings"] if s["key"] == "battery_capacity_wh_override"])' "$MOD/settings.json")"
+        # nobody has seen an iPhone name a charger to these cars: off until docs/CAR-TEST-0.9.md passes
+        has "preconditioning for Apple Maps: off by default, or watch only, or on" "off ['off', 'watch', 'on']" \
+            "$(setting precond_carplay "$MOD")"
+        # not checked against Apple Maps' own arrival energy yet: the owner turns it on
+        has "Apple Maps with the learned consumption: off by default" "False" "$(setting carplay_learned_consumption "$MOD")"
     else
+        for k in carplay_ev precond_carplay carplay_learned_consumption battery_capacity_wh_override; do
+            has "standalone: no CarPlay setting $k" "none" "$(setting $k "$MOD")"
+        done
+        # before 1.1.0 every reading of the car came back as an error (HMG-API #145): no preconditioning
+        has "standalone: HMG-API 1.1.0 or newer" ">=1.1.0" \
+            "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hmgapi"])' "$MOD/mod.json")"
+        hasnt "standalone: its settings don't speak of Apple Maps or an iPhone" "yes" \
+            "$(grep -q 'Apple Maps\|iPhone\|CarPlay EV' "$MOD/settings.json" && echo yes || echo no)"
         hasnt "standalone: replaces nothing, no CarPlay settings" "carplay" \
             "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("replaces"), m.get("parts"), [s["key"] for s in json.load(open(sys.argv[2]))["settings"]])' "$MOD/mod.json" "$MOD/settings.json")"
     fi
@@ -313,6 +327,16 @@ PY
     want=no; [ "$KIND" = full ] && [ -f hmgapi-mod/key-handover.json ] && want=yes
     has "key-handover.json in the $KIND build: $want" "$want" "$([ -f "$MOD/key-handover.json" ] && echo yes || echo no)"
 }
+# whose code each build carries, with its licence: the CarPlay half (GPL-3.0-or-later, another
+# author's) in the full build only
+code() { unzip -p "$1/hooks.jar" classes.dex | LC_ALL=C grep -q "Lorg/egmp/carplay/" && echo "CarPlay classes" || echo "Android Auto only"; }
+echo "=== licences"
+has "full build: the CarPlay half's classes" "CarPlay classes" "$(code "$FULL")"
+has "... with its licence and notice" "LICENSE LICENSE-carplay NOTICE-carplay.md" "$(cd "$FULL" && echo LICENSE* NOTICE*)"
+has "standalone build: none of them" "Android Auto only" "$(code "$SOLO")"
+has "... and the licence of what it has" "LICENSE" "$(cd "$SOLO" && ls)"
+
+setting() { python3 -c 'import json,sys; s=[x for x in json.load(open(sys.argv[2]+"/settings.json"))["settings"] if x["key"]==sys.argv[1]]; print(s[0]["default"], [o["value"] for o in s[0].get("options", [])]) if s else print("none")' "$1" "$2"; }   # setting <key> <mod folder>: its default and choices
 md5of() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 sys() { HMGAPI_ROOT=$T/none HMGAPI_PRODUCT=$1 java -cp "$CP" hmgapi.engine.SystemCheck "$MOD" 2>&1 || true; }
 
@@ -385,6 +409,45 @@ unit $P "$FULL"
 eng plan
 hasnt "full build alone: loads" "egmp-aa-ev won't load" "$out"
 has "... says it runs without them" "optional" "$out"
+fi
+
+if [ $OLD20 = 0 ]; then
+echo "=== from the standalone build to the full one"
+# HMG-API 2.0's catalogue planner (catalog-plan, updates) with a cached catalogue made from the
+# built mod.json files, both signed with one throwaway key, as ours are with one key: the owner of
+# the standalone build is offered the full one, which goes in and takes the old one out in one go
+sig() { java -cp "$CP" hmgapi.engine.Signing "$@"; }
+sig keygen "$D/a.key" > /dev/null; sig keygen "$D/o.key" > /dev/null
+owner() {   # owner <catalogue mod folder> <installed mod folder>=<version>=<key>...: a unit with those installed
+    C=$1; shift
+    unit $P
+    for x in "$@"; do
+        d=${x%%=*}; v=${x#*=}; k=${v#*=}; v=${v%%=*}
+        id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$d/mod.json")
+        cp -r "$d" "$R/data/hmgapi/mods/$id"
+        python3 -c 'import json,sys; p=sys.argv[1]; m=json.load(open(p)); m["version"]=sys.argv[2]; json.dump(m,open(p,"w"))' "$R/data/hmgapi/mods/$id/mod.json" "$v"
+        sig sign "$R/data/hmgapi/mods/$id" "$k" > /dev/null
+    done
+    python3 - "$C/mod.json" "$R/data/hmgapi" "$(sig uuid "$D/a.key")" <<'PY3'
+import json, os, sys, time
+mod, root, uuid = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
+en = {k: mod[k] for k in ("id", "name", "version", "hmgapi", "requires", "conflicts", "replaces", "system") if k in mod}
+en.update(uuid=uuid, repo=mod["repo"], download=mod["repo"] + "/releases/download/x/x.zip", sha256="0" * 64)
+os.makedirs(root + "/catalog", exist_ok=True)
+json.dump({"checked": int(time.time() * 1000), "mods": [en]}, open(root + "/catalog/catalog.json", "w"))
+json.dump({"authors": {uuid: {"name": "Test"}}}, open(root + "/maps/authors.json", "w"))
+PY3
+}
+steps() { printf '%s' "$out" | python3 -c 'import json,sys; t=sys.stdin.read(); d=json.loads(t[t.index("{"):]); print("ok" if d["ok"] else "not ok", ", ".join(s["action"] + " " + s["id"] for s in d["steps"]), d.get("problems") or "")'; }
+owner "$FULL" "$SOLO=0.8.4=$D/a.key"
+eng updates
+has "standalone 0.8.4's owner is offered the full build" "egmp-aa-ev in place of egmp-aa-ev-standalone" \
+    "$(printf '%s' "$out" | python3 -c 'import json,sys; t=sys.stdin.read(); print("; ".join(m["id"] + " in place of " + m["replaces"]["id"] for m in json.loads(t[t.index("{"):])["mods"] if m.get("replaces")))')"
+eng catalog-plan egmp-aa-ev
+has "... in one go, the standalone build taken out" "ok install egmp-aa-ev, remove egmp-aa-ev-standalone" "$(steps)"
+owner "$FULL" "$SOLO=0.8.4=$D/o.key"
+eng catalog-plan egmp-aa-ev
+hasnt "... but not another author's mod of that name" "remove egmp-aa-ev-standalone" "$(steps)"
 fi
 
 [ -f "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt" ] && { echo "--- plan on NEEV23 260507:"; sed 's/^/    /' "$T/plan-egmp-aa-ev-NEEV23.USA.0000.V015.012.260507.txt"; }

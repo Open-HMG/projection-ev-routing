@@ -20,13 +20,15 @@
 # (gpm-ev/src: NavProto, PrecondCore, EvRowAgg, EvLogger, EvModelTemplate, RoadLearn, ChargeLearn, ChargeCurve, CanDb,
 # EvDriveLog, EvUsbFeed) come from there unchanged, except EvDriveLog's package line in
 # the log header; EvCar, EvModelSender and Precond are this mod's own
-# (hmgapi-mod/src), with HmgApiEntry, HmgCar, NativeCheck and Relay. Both builds
-# carry the same hooks.jar; the standalone one keeps preconditioning off.
-# The CarPlay half (carplay/src/java, org.egmp.carplay.ev) is in hooks.jar too; HmgApiEntry
-# hands it com.tcc.iap2server in the full build. Its JNI bridge (files/libcarplayev.so),
+# (hmgapi-mod/src), with HmgApiEntry, HmgCar, NativeCheck and Relay, and what it shares
+# with the relay service (hmgapi-mod/shared). Both builds carry these.
+# The CarPlay half (carplay/src/java, org.egmp.carplay.ev) is in the full build's hooks.jar
+# too, where HmgApiEntry hands it com.tcc.iap2server; the standalone build never runs it, so
+# its hooks.jar leaves those classes (and their GPL-3.0-or-later) out. Its JNI bridge (files/libcarplayev.so),
 # vehicle profiles (profiles/) and patches.json, which puts them on the unit by model
 # (mod.json parts), go in the full build only, as carplay/tools/build-release.py builds them.
-# relay.jar: the relay service (full build only), with hmgapi-client.jar's classes inside.
+# relay.jar: the relay service (both builds), which decides on the preconditioning, with
+# hmgapi-client.jar's classes, hmgapi-mod/shared and gpm-ev's PrecondCore and NavProto inside.
 set -e
 cd "$(dirname "$0")/.."
 REPO=$PWD
@@ -61,7 +63,7 @@ done
 sed -i.orig 's/static final String PKG = "aa.ev.model [^"]*";/static final String PKG = "egmp-aa-ev '"$VER"' (HMG-API)";/' "$B/src/$PKG/EvDriveLog.java"
 grep -q "egmp-aa-ev $VER (HMG-API)" "$B/src/$PKG/EvDriveLog.java" || { echo "EvDriveLog PKG line not found" >&2; exit 1; }
 rm -f "$B/src/$PKG/EvDriveLog.java.orig"
-cp hmgapi-mod/src/$PKG/*.java "$B/src/$PKG/"
+cp hmgapi-mod/src/$PKG/*.java hmgapi-mod/shared/src/$PKG/*.java "$B/src/$PKG/"
 # the CarPlay half: compiled against the Wireless mod's API and the iAP2 service's classes
 # (carplay/stubs), neither of which goes in the jar
 CP_PKG=org/egmp/carplay/ev
@@ -72,9 +74,14 @@ javac --release 8 -Xlint:-options -nowarn -cp "$ANDROID_JAR:$RT:$B/compile-only"
     $(find "$B/src" -name '*.java') $(find carplay/src/java -name '*.java') \
     gpm-ev/stubs/com/hkmc/cluster/NavigationCluster.java gpm-ev/stubs/com/hkmc/cluster/NavigationClusterListener.java
 # our classes only: never the car's (stubs), HMG-API's or the Wireless mod's
-"$D8" --release --min-api 19 --lib "$ANDROID_JAR" --classpath "$HMGAPI_SDK/lib/hmgapi-runtime.jar" \
-    --classpath "$HMGAPI_SDK/lib/hmgapi-runtime-stubs.jar" --classpath "$B/compile-only" \
-    --classpath "$B/hooks" --output "$MOD/hooks.jar" $(find "$B/hooks/$PKG" "$B/hooks/$CP_PKG" -name '*.class')
+hooks_jar() {   # hooks_jar <jar> <package>...
+    J=$1; shift
+    "$D8" --release --min-api 19 --lib "$ANDROID_JAR" --classpath "$HMGAPI_SDK/lib/hmgapi-runtime.jar" \
+        --classpath "$HMGAPI_SDK/lib/hmgapi-runtime-stubs.jar" --classpath "$B/compile-only" \
+        --classpath "$B/hooks" --output "$J" $(for p in "$@"; do find "$B/hooks/$p" -name '*.class'; done)
+}
+hooks_jar "$MOD/hooks.jar" "$PKG" "$CP_PKG"
+hooks_jar "$SOLO/hooks.jar" "$PKG"   # Android Auto only (HmgApiEntry finds the CarPlay half by name)
 for c in $(cd "$B/hooks" && find "$PKG" "$CP_PKG" -name '*.class' | sed 's/\.class$//' | sort); do
     unzip -p "$MOD/hooks.jar" classes.dex | grep -q "L$c;" || { echo "class not in hooks.jar: $c" >&2; exit 1; }
 done
@@ -83,7 +90,7 @@ echo "== relay.jar"
 mkdir -p "$B/relay-classes"
 (cd "$B/relay-classes" && jar xf "$CLIENT" hmgapi)
 javac --release 8 -Xlint:-options -nowarn -cp "$ANDROID_JAR:$CLIENT" -d "$B/relay-classes" \
-    $(find hmgapi-mod/service/src -name '*.java')
+    $(find hmgapi-mod/service/src hmgapi-mod/shared/src -name '*.java') "gpm-ev/src/$PKG/PrecondCore.java" "gpm-ev/src/$PKG/NavProto.java"
 "$D8" --release --min-api 19 --lib "$ANDROID_JAR" --output "$MOD/relay.jar" $(find "$B/relay-classes" -name '*.class')
 
 echo "== libcarplayev.so"
@@ -111,7 +118,7 @@ for d in "$MOD" "$SOLO"; do
     cp hmgapi-mod/scripts/offload.sh "$d/scripts/"
     chmod 755 "$d/scripts/offload.sh"
 done
-cp "$MOD/hooks.jar" "$MOD/relay.jar" "$SOLO/"
+cp "$MOD/relay.jar" "$SOLO/"
 # the CarPlay half's files, full build only: the bridge, one profile per model (carplay/release.json),
 # patches.json that puts them on the unit, and the CarPlay half's licence and notice
 mkdir -p "$MOD/files" "$MOD/profiles"
@@ -126,6 +133,7 @@ cp hmgapi-mod/patches.json "$MOD/"
 # with that mod's key: Signing handover), full build only; kept in every release once it exists
 [ ! -f hmgapi-mod/key-handover.json ] || cp hmgapi-mod/key-handover.json "$MOD/"
 cp LICENSE "$MOD/LICENSE"
+cp LICENSE "$SOLO/LICENSE"
 cp carplay/LICENSE "$MOD/LICENSE-carplay"
 cp carplay/NOTICE.md "$MOD/NOTICE-carplay.md"
 # the offload service asks HMG-API for its USB folder by the mod's id

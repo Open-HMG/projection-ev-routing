@@ -18,11 +18,24 @@ This feature was added in HMG-API 1.1.0-rc.6. Earlier supported versions can vie
 
 ## What EV Routing logs mean
 
-Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source.
+Battery-profile selection is logged once per service start. Automatic selection reports the BMS energy capacity, selected profile and difference. A manual override identifies itself as the source, as the CarPlay service starts. One this vehicle has no profile for is logged then as `battery capacity setting not used`, and what was used instead follows with the first status; the `battery_capacity_setting=` line before them only repeats the setting. A capacity no bundled profile matches is logged as `battery profile estimated`, with the nearest profile it was scaled from.
 
-An unexpected BMS capacity uses HMG-API's error channel and appears red in the log viewer. Identical retry failures are suppressed until the condition changes. The error reports the nearest profile, difference and ±1,000 Wh tolerance when applicable.
+An unexpected BMS capacity (the first two reads of one that is then estimated, too) uses HMG-API's error channel and appears red in the log viewer. Identical retry failures are suppressed until the condition changes. The error reports the nearest profile, difference and ±1,000 Wh tolerance when applicable.
 
 `status sent: result=0` means the stock native sender accepted the message. It does not independently prove that the iPhone received or accepted it. The recurring status line contains SOC, energy, range, an optional full-range estimate, auxiliary watts/source and the low-battery state.
+
+`next stop:` lines are the combined mod's only, with *Precondition the battery for Apple Maps* on Watch only or On. One is written when the next stop changes, and at most once a minute for its distance. There is no name or place in them:
+
+| Field | Meaning (`-`: the iPhone hasn't said) |
+|---|---|
+| `state`, `type` | Apple's route state (1 and 6 guiding, 2 arrived, 0 none, others loading or rerouting) and stop type (1 a charger picked by hand, 2 perhaps charging, 3 charging expected, 0 none) |
+| `gen` | goes up with every other next stop |
+| `dc`, `stations=n [...]` | the highest DC power at this stop, W (0: none), then up to four stations as connector/volts/watts |
+| `m`, `s`, `wh` | metres and seconds to it; battery on arrival / on departure / at the end, Wh |
+| `asked`, `plain` | route guidance starts that asked for the charging facts, and starts that didn't. Can show up a minute late |
+| `odd`, `bad` | fields not in the expected form (bits), and malformed messages |
+
+`next stop: not read` with a number says why the library was left as it is; the rest of CarPlay EV goes on. After two ends of the CarPlay service in a row it stays off by itself: set the setting to Off, restart, then on again and restart.
 
 If the native-library hash is unsupported, the mod stays inactive and logs `CarPlayEV: native hash mismatch; EV routing inactive`. The same line includes `libiap2session.so`'s expected hash, actual hash and an explicit `match` or `MISMATCH` status. An unreadable library is reported as `actual=unavailable status=MISMATCH`. Include that complete line when reporting compatibility problems. `libiap2client.so` is not used or checked.
 

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <jni.h>
 #include "bridge_core.c"
+#include "rg_bind.c"
 extern void *dlopen(const char *,int);
 extern void *dlsym(void *,const char *);
 
@@ -65,5 +66,34 @@ JNIEXPORT void JNICALL Java_org_egmp_carplay_ev_app_NativeBridge_reset(JNIEnv *e
 JNIEXPORT void JNICALL Java_org_egmp_carplay_ev_app_NativeBridge_shutdown(JNIEnv *env,jclass cls){
     Java_org_egmp_carplay_ev_app_NativeBridge_reset(env,cls);
 }
-/* ARM EABI helper emitted for zeroed table entries; no host libc dependency. */
+/* The next stop of Apple Maps' route (rg_tap.c), for NextStop. All three with the Java service
+ * lock held. reset() above leaves it alone: it also runs when the phone only ends the vehicle
+ * status, and the phone wouldn't send its route again. */
+JNIEXPORT jint JNICALL Java_org_egmp_carplay_ev_app_NativeBridge_nextStopArm(JNIEnv *env,jclass cls,jint mode){
+    (void)env;(void)cls;
+    if(mode==RG_OFF)return rg_arm(0,RG_OFF);
+    void *lib=dlopen("/system/lib/libiap2session.so",2);
+    void *c=dlopen("/system/lib/libc.so",2);
+    if(!lib || !c)return RG_NO_API;
+    RgApi a;int rc=rg_bind(&a,dlsym,lib,c);
+    return rc?rc:rg_arm(&a,mode);
+}
+JNIEXPORT void JNICALL Java_org_egmp_carplay_ev_app_NativeBridge_nextStopForget(JNIEnv *env,jclass cls){
+    (void)env;(void)cls;
+    rg_forget();
+}
+JNIEXPORT jint JNICALL Java_org_egmp_carplay_ev_app_NativeBridge_nextStopRead(JNIEnv *env,jclass cls,jintArray out){
+    (void)cls;
+    if(!out || (*env)->GetArrayLength(env,out)<RG_OUT)return 0;
+    jint v[RG_OUT];int n=rg_read((int*)v);
+    if(n)(*env)->SetIntArrayRegion(env,out,0,n,v);
+    return n;
+}
+/* ARM EABI helpers emitted for zeroed and copied structs, the 4 and 8 for aligned ones: which
+ * of them is up to the clang version. No host libc dependency. */
 void __aeabi_memclr(void *dest,u32 n){volatile unsigned char *p=dest;while(n--)*p++=0;}
+void __aeabi_memclr4(void *dest,u32 n){__aeabi_memclr(dest,n);}
+void __aeabi_memclr8(void *dest,u32 n){__aeabi_memclr(dest,n);}
+void __aeabi_memcpy(void *dest,const void *from,u32 n){volatile unsigned char *p=dest;const unsigned char *q=from;while(n--)*p++=*q++;}
+void __aeabi_memcpy4(void *dest,const void *from,u32 n){__aeabi_memcpy(dest,from,n);}
+void __aeabi_memcpy8(void *dest,const void *from,u32 n){__aeabi_memcpy(dest,from,n);}

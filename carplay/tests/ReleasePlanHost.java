@@ -20,7 +20,7 @@ public final class ReleasePlanHost {
    HookPlan plan=HookPlan.of(mods,points.keySet(),Collections.<String,String>emptyMap());
    if(!plan.refused.isEmpty())throw new AssertionError(plan.refused);
    if(!plan.order.equals(Arrays.asList("wireless-carplay-aa","egmp-carplay-ev-routing")))throw new AssertionError(plan.order);
-   for(String id:new String[]{"iap2.service.on_bind","iap2.service.native_handle","iap2.service.native_lock","iap2.init_info.use_vehicle_information","iap2.init_info.use_vehicle_status"})if(!points.containsKey(id)&&!points.containsKey(aliases.get(id)))throw new AssertionError(id);
+   for(String id:new String[]{"iap2.service.on_bind","iap2.service.native_handle","iap2.service.native_lock","iap2.init_info.use_vehicle_information","iap2.init_info.use_vehicle_status","iap2.init_info.check_supports_features","iap2.init_info.route_guidance"})if(!points.containsKey(id)&&!points.containsKey(aliases.get(id)))throw new AssertionError(id);
    Signing.Result signed=Signing.verify(out.resolve("mod").toFile(),"b45fb2d9-e6e8-83a2-bce9-cd5c40d2232d");if(!signed.ok)throw new AssertionError(signed.error);
    System.out.println("PASS official HMG-API "+car[0]+" map, shared wireless/EV hook plan and signed profile");
   }

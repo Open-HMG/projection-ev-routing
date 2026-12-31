@@ -37,10 +37,10 @@ import hmgapi.hook.Points;
  *
  * Settings (settings.json): energy_model, preconditioning, model_learning, ev_log, ev_log_usb_only, live_data, and the
  * preconditioning thresholds precond_min_kw, precond_window_min,
- * precond_arrival_m, precond_max_starts (PrecondCore.Config). The thresholds
- * apply at once (HMG-API hands every running app a saved change); turning the
- * model or preconditioning off stops them at once; the rest applies when GPM
- * restarts.
+ * precond_arrival_m, precond_max_starts. Preconditioning and its thresholds are the
+ * relay service's (PrecondLoop), which reads them every 10 s during a route; turning the
+ * model off stops it at once (HMG-API hands every running app a saved change); the rest
+ * applies when GPM restarts.
  */
 public final class HmgApiEntry extends ModEntry {
     static final String GPM = "com.google.android.projection.sink";
@@ -48,6 +48,8 @@ public final class HmgApiEntry extends ModEntry {
     static final int EV_NAV_DUMP = 33;
 
     static volatile ModContext sMod;
+    /** this is Google's app, and the Android Auto half runs in it (appLoaded): the only process Precond is for */
+    static volatile boolean sInGpm;
 
     static boolean on(String key) {
         ModContext m = sMod;
@@ -119,15 +121,9 @@ public final class HmgApiEntry extends ModEntry {
         return why == null;
     }
 
-    /** E-GMP model codes (ro.build.product's first field): the cars the model was made for */
-    static final java.util.List<String> EGMP = java.util.Arrays.asList("NEEV", "NEEV23", "NEEV23SE", "CVEV", "CEEV");
-
+    /** the cars the model was made for, by ro.build.product (PrecondCars has the list) */
     static boolean egmp(String product) {
-        if (product == null || product.isEmpty()) {
-            return true;   // unknown: as before
-        }
-        int dot = product.indexOf('.');
-        return EGMP.contains(dot < 0 ? product : product.substring(0, dot));
+        return PrecondCars.egmp(product);
     }
 
     /**
@@ -238,6 +234,16 @@ public final class HmgApiEntry extends ModEntry {
                 && egmp(EvDriveLog.prop("ro.build.product"));
     }
 
+    /**
+     * Whether Maps' route data is read (Precond): for preconditioning, and for ChargeLearn,
+     * which learns the car's DC charging only at a charger whose power Maps gave. So learning
+     * goes on with preconditioning off, and on the EVs preconditioning isn't for (precondOn);
+     * the relay service, which goes by the same setting and list, starts nothing then.
+     */
+    static boolean routeDataOn() {
+        return precondOn() || on("model_learning");
+    }
+
     static boolean batteryCurveOn() {
         return on("battery_curve");
     }
@@ -286,6 +292,15 @@ public final class HmgApiEntry extends ModEntry {
         return out;
     }
 
+    /**
+     * The same plugs for the CarPlay half (its setPlugs), as AA's EvConnectorType: Apple Maps
+     * is told what Google Maps is. "auto" outside the listed regions: mod.json's pair.
+     */
+    static int[] carPlayPlugs(String setting, String product, boolean nacs) {
+        int[] c = connectors(setting, product, new int[] { CCS1, J1772 });
+        return nacs ? withConnector(c, NACS) : c;
+    }
+
     static boolean liveDataOn() {
         return on("live_data");
     }
@@ -300,7 +315,7 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Whether this build runs the CarPlay half: the full build only (the CarPlay half needs a
-     * CarPlay identification API, from CarPlay Identity or the Wireless mod 2.2+, which only a
+     * CarPlay identification API, from CarPlay Identity or the Wireless mod (2.2, 3.0 betas), which only a
      * mod that optionally requires them can use), with the "carplay_ev" setting on.
      */
     static boolean carPlayHalf(String id, boolean setting) {
@@ -314,8 +329,9 @@ public final class HmgApiEntry extends ModEntry {
 
     /**
      * Whether a mod with the CarPlay identification API the CarPlay half needs is here: CarPlay
-     * Identity, or the Wireless mod (2.2 has it built in), on and in the optional requirement's
-     * range. Neither needs a Wi-Fi chip for this. Without one (an Android phone only) the
+     * Identity, or the Wireless mod (2.2 and the 3.0 betas have it built in), on and in the
+     * optional requirement's range. (The Wireless mod's own "Shared CarPlay identity" setting
+     * can't be seen from here; off, the iPhone isn't told and only Wireless's log could say.) Without one (an Android phone only) the
      * CarPlay half stays off and the Android Auto half runs alone. No state, or no version in
      * it: taken as here (the CarPlay half's own checks still apply).
      */
@@ -353,18 +369,30 @@ public final class HmgApiEntry extends ModEntry {
         }
         if (!identityHere(STATE)) {
             mod.log("CarPlay EV routing is off: it needs the CarPlay Identity mod (" + IDENTITY + ") for its shared CarPlay"
-                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2, which has it built in). Android Auto EV routing"
+                    + " identity (or the Wireless CarPlay + Android Auto mod 2.2 or a 3.0 beta, which have it built in). Android Auto EV routing"
                     + " runs without it");
             return;
         }
         try {
             ModEntry e = (ModEntry) Class.forName(CARPLAY_ENTRY).newInstance();
+            handPlugs(e, mod);
             e.zygoteInit(mod);
             sCarPlay = e;
         } catch (Throwable t) {
             // no profile for this model (mod.json parts), a Wireless mod before 2.2.0-rc.4
             // (no CarPlay identification API), ...: Android Auto is unaffected
             mod.error("CarPlay EV routing off on this unit: " + t, null);
+        }
+    }
+
+    /** the car's plugs to the CarPlay half, before its zygote work; without them it takes its profile's */
+    private static void handPlugs(ModEntry carPlay, ModContext mod) {
+        try {
+            carPlay.getClass().getMethod("setPlugs", int[].class).invoke(carPlay, (Object) carPlayPlugs(
+                    mod.settingString("ev_connectors", "auto"), EvDriveLog.prop("ro.build.product"),
+                    mod.settingBoolean("ev_connector_nacs", false)));
+        } catch (Throwable t) {
+            mod.error("CarPlay EV routing: the plugs setting isn't used", t);
         }
     }
 
@@ -398,7 +426,6 @@ public final class HmgApiEntry extends ModEntry {
                 }
             }
         });
-        Precond.configure(precondConfig(mod));
         if (!Points.complete("gpm")) {
             mod.error("GPM isn't fully mapped on this car: EV routing stays off", null);
             return;
@@ -434,9 +461,13 @@ public final class HmgApiEntry extends ModEntry {
                     + (on("model_learning") ? "" : ", learning off") + "; capacity from charges above 60%; DC charge"
                     + " times from " + ChargeLearn.sessions() + " stops so far, E-GMP's until then: too fast for a 400 V car)");
         }
+        sInGpm = true;
         startEvRows();
         // what it learns, copied to the relay service for the mod's other processes (CarPlay)
         SharedState.start();
+        if (routeDataOn()) {
+            Precond.watch();
+        }
         final ClassLoader cl = app.classLoader;
 
         mod.hook(cl, "gpm.sensor_source.init", new MethodHook() {
@@ -493,7 +524,7 @@ public final class HmgApiEntry extends ModEntry {
                     if (!Boolean.TRUE.equals(p.getResult())) {
                         return;   // GPM's own init failed: no session to add to
                     }
-                    if (precondOn()) {
+                    if (routeDataOn()) {
                         Precond.onSessionStart(app.context);
                     }
                     if (sEvFits && modelOn()) {
@@ -528,30 +559,40 @@ public final class HmgApiEntry extends ModEntry {
         mod.hook(cl, "gpm.receiver_service.disconnected", ended);
         hookSensorShutdown(mod, cl);
 
-        mod.hook(cl, "gpm.navigation_status.next_turn", new MethodHook() {
-            @Override
-            protected void beforeHookedMethod(Param p) {
-                // (road, side, event, image, angle, number)
-                if (p.args[2] instanceof Integer && ((Integer) p.args[2]).intValue() == EV_NAV_DUMP
-                        && p.args[0] instanceof String && precondOn()) {
-                    Precond.onNavDump((String) p.args[0]);
-                }
-            }
-        });
-        mod.hook(cl, "gpm.navigation_status.status", new MethodHook() {
-            @Override
-            protected void beforeHookedMethod(Param p) {
-                if (p.args[0] instanceof Integer && precondOn()) {
-                    Precond.onNavStatus(((Integer) p.args[0]).intValue());
-                }
-            }
-        });
+        mod.hook(cl, "gpm.navigation_status.next_turn", nextTurnHook());
+        mod.hook(cl, "gpm.navigation_status.status", navStatusHook());
         mod.log("EV routing hooks in " + app.processName + " (energy model "
                 + (mod.settingBoolean("energy_model", true) ? "on" : "off") + ", preconditioning "
                 + (precondOn() ? "on" : "off") + ", EV log "
                 + (!mod.settingBoolean("ev_log", true) ? "off" : evLogUsbOnly() ? "on (USB drive only)" : "on") + ", learning "
                 + (mod.settingBoolean("model_learning", true) ? "on" : "off") + ", live data "
                 + (mod.settingBoolean("live_data", true) ? "on" : "off") + ")");
+    }
+
+    /** gpm.navigation_status.next_turn: Maps' route data (event EV_NAV_DUMP) to Precond, while it's read (routeDataOn) */
+    static MethodHook nextTurnHook() {
+        return new MethodHook() {
+            @Override
+            protected void beforeHookedMethod(Param p) {
+                // (road, side, event, image, angle, number)
+                if (p.args[2] instanceof Integer && ((Integer) p.args[2]).intValue() == EV_NAV_DUMP
+                        && p.args[0] instanceof String && routeDataOn()) {
+                    Precond.onNavDump((String) p.args[0]);
+                }
+            }
+        };
+    }
+
+    /** gpm.navigation_status.status: whether Maps guides, to Precond, while the route is read (routeDataOn) */
+    static MethodHook navStatusHook() {
+        return new MethodHook() {
+            @Override
+            protected void beforeHookedMethod(Param p) {
+                if (p.args[0] instanceof Integer && routeDataOn()) {
+                    Precond.onNavStatus(((Integer) p.args[0]).intValue());
+                }
+            }
+        };
     }
 
     /**
@@ -562,11 +603,14 @@ public final class HmgApiEntry extends ModEntry {
      * Stopping takes the senders' locks, so a send under way finishes first.
      *
      * The class is a JNI class that keeps its method names, so shutdown() is found by name
-     * and shape in the class HMG-API maps (gpm.sensor_source). HMG-API 2.0 maps the method too
-     * (androidauto.SensorSource.shutdown), but not on every car (8 of 2.0's 54 maps list it as
-     * missing), and a point a mod declares that a car's map lacks turns all of the mod's hooks
-     * off there; an undeclared one can't be hooked (ModContext.hook refuses it). So the method
-     * is found by name on every car, until every map has the point and mod.json can declare it.
+     * and shape in the class HMG-API maps (gpm.sensor_source), in both builds: the standalone
+     * one also runs on HMG-API 1.x, which has no point for it. (2.0 maps the method,
+     * androidauto.SensorSource.shutdown, on all but one of its cars' maps, the Korean EV6's.)
+     *
+     * HMG-API 2.0 hooks shutdown() itself before it loads the mods (ProjectionHooks: no raw
+     * send after it), and a hooked method reads as native. A second hook on it is an ordinary
+     * one: Bridge.hookMethod keeps one list per method and adds ours after its own, and both
+     * run before the original. So being native is no reason to leave it out.
      */
     static void hookSensorShutdown(final ModContext mod, ClassLoader cl) {
         MethodHook stop = new MethodHook() {
@@ -592,14 +636,13 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
-    /** public void shutdown() declared on the sensor source class, or null */
+    /** public void shutdown() declared on the sensor source class (HMG-API may have hooked it already), or null */
     static Method sensorShutdown(Class<?> source) {
         try {
             Method m = source.getDeclaredMethod("shutdown");
             int f = m.getModifiers();
             boolean ok = m.getReturnType() == void.class && java.lang.reflect.Modifier.isPublic(f)
-                    && !java.lang.reflect.Modifier.isStatic(f) && !java.lang.reflect.Modifier.isAbstract(f)
-                    && !java.lang.reflect.Modifier.isNative(f);
+                    && !java.lang.reflect.Modifier.isStatic(f) && !java.lang.reflect.Modifier.isAbstract(f);
             return ok ? m : null;
         } catch (NoSuchMethodException e) {
             return null;
@@ -714,19 +757,9 @@ public final class HmgApiEntry extends ModEntry {
         }
     }
 
-    /** the preconditioning thresholds from the settings (defaults where unset; PrecondCore clamps) */
-    static PrecondCore.Config precondConfig(ModContext mod) {
-        PrecondCore.Config d = PrecondCore.DEFAULT_CONFIG;
-        return new PrecondCore.Config(
-                mod.settingInt("precond_min_kw", d.minDcKw),
-                mod.settingInt("precond_window_min", d.windowSeconds / 60) * 60,
-                mod.settingInt("precond_arrival_m", d.arrivalMeters),
-                mod.settingInt("precond_max_starts", d.maxStartsPerRoute));
-    }
-
+    /** HMG-API calls this in every app on the unit, since the mod is loaded in each. */
     @Override
     public void onSettingsChanged(ModContext mod) {
-        Precond.configure(precondConfig(mod));
         tripSettings(mod);   // at once when sensor 26 is already offered; else from the next session
         if (!mod.settingBoolean("energy_model", true)) {
             EvModelSender.stop();
@@ -734,7 +767,12 @@ public final class HmgApiEntry extends ModEntry {
         if (!mod.settingBoolean("live_data", true)) {
             LiveData.stop();
         }
-        if (!mod.settingBoolean("preconditioning", true)) {
+        if (!sInGpm) {
+            return;   // no Precond in the other apps: it would start its thread, and ask the relay, in each
+        }
+        if (routeDataOn()) {
+            Precond.check();
+        } else {
             Precond.stop();
         }
     }
