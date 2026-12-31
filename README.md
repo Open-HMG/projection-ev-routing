@@ -22,10 +22,10 @@ mod's CarPlay half ([`carplay/`](carplay/README.md)).
 > From 0.9.0, `egmp-aa-ev` carries the CarPlay half too (one `mod.json`, one settings page),
 > and the CarPlay half plans with what the Android Auto half learns about the car
 > ([Roadmap for the combined mod](#roadmap-for-the-combined-mod)). It replaces
-> `egmp-carplay-ev-routing`: HMG-API's catalogue offers it to that mod's owners once it
-> understands `"replaces"` ([HMG-API #543](https://github.com/Open-HMG/HMG-API/pull/543)),
-> carrying the **Battery capacity** setting over; installed by hand, remove the CarPlay mod
-> first (the two never run together). `carplay/` still builds the CarPlay mod alone, too.
+> `egmp-carplay-ev-routing` and `egmp-aa-ev-standalone`: on HMG-API 2.0 the catalogue offers
+> it to those mods' owners and swaps them, their settings carried over. Installed by hand from
+> USB, remove the old mod first (they never run together). `carplay/` still builds the CarPlay
+> mod alone, too.
 
 The rest of this page is the Android Auto mod's; the CarPlay mod's own page is
 [carplay/README.md](carplay/README.md).
@@ -45,7 +45,7 @@ This fork runs it as a mod for [HMG-API](https://github.com/VysseCodes/HMG-API),
 - [HMG-API](https://github.com/Open-HMG/HMG-API/releases): 2.0.0-beta.1 or newer for `egmp-aa-ev`, 1.0.0 or newer for `egmp-aa-ev-standalone`
 - Preconditioning needs Maps' route data, which an Android Auto library patch hands over. Two builds, one or the other (each refuses the other):
   - **`egmp-aa-ev`**: HMG-API 2.0 or newer. For Apple Maps' EV routing (CarPlay, wired or wireless) also install **CarPlay Identity** (`carplay-identity`), which tells the iPhone the car is an EV; on Wireless CarPlay + Android Auto 2.2 and 3.0.0-beta.2 that's built in. Both are optional requirements: without them, on a car with no Wi-Fi chip or an Android phone, Android Auto EV routing runs and the CarPlay half stays off. Why 2.0: HMG-API before 2.0 reads an optional requirement as a plain one, and CarPlay Identity and Wireless 2.x conflict (on 1.x, use the standalone build). The route data comes from the Wireless mod's turn-by-turn library patch (2.x), from Phone Turn-by-Turn (`projection-tbt`, which has it from Wireless 3.0 on), or else from this build's own copy of that patch, on the library builds listed for the standalone build below.
-  - **`egmp-aa-ev-standalone`**: without the Wireless mod: wired Android Auto, or the car's own wireless Android Auto. It carries the Wireless mod's route data patch itself ([credits](#credits)), on the library builds that patch exists for: US 260507 (Ioniq 5, EV6, Ioniq 6), the Canadian Ioniq 5's 260206, and the Ioniq 6's (US 260903, Canada). On another build everything but preconditioning runs. It stays off while a Wireless mod before 3.0 is on (it would take that mod's patch): use `egmp-aa-ev` then. Beside Phone Turn-by-Turn (`projection-tbt`) it runs and leaves the route data patch to that mod ([hmgapi-mod/route/](hmgapi-mod/route/README.md)).
+  - **`egmp-aa-ev-standalone`**: for HMG-API 1.x, where the full build doesn't install (on 2.0 use the full build: it needs no Wireless mod either, and takes this one's place). Without the Wireless mod: wired Android Auto, or the car's own wireless Android Auto. It carries the Wireless mod's route data patch itself ([credits](#credits)), on the library builds that patch exists for: US 260507 (Ioniq 5, EV6, Ioniq 6), the Canadian Ioniq 5's 260206, and the Ioniq 6's (US 260903, Canada). On another build everything but preconditioning runs. It stays off while a Wireless mod before 3.0 is on (it would take that mod's patch): use `egmp-aa-ev` then. Beside Phone Turn-by-Turn (`projection-tbt`) it runs and leaves the route data patch to that mod ([hmgapi-mod/route/](hmgapi-mod/route/README.md)).
 - The energy model needs an Android Auto library build the mod can patch: the two it ships a patch for (`48ee793a`: Ioniq 5 and EV6 US 260507, EV6 Canada 260206; `dbfe7bd2`: Ioniq 6 US 260903 and Canada 260206), or, with an HMG-API newer than 1.1.0-rc.2, any build whose code at the three patch places is the same, which HMG-API finds on the unit (see [Limits](#limits)). Elsewhere preconditioning, live battery data and the EV logs still run
 
 ## Features
