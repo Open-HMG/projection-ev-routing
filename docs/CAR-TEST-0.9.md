@@ -122,9 +122,9 @@ Set it to **On**, apply, restart. The battery must be cold again, and the car RE
 
 | Step | Do this | Write down |
 |---|---|---|
-| D1 | With **Apple Maps: use this car's learned consumption** on, look at a long motorway route in Apple Maps. | the battery % on arrival |
+| D1 | Turn **Apple Maps: use this car's learned consumption** on (it is off by default), apply, restart. Look at a long motorway route in Apple Maps. | the battery % on arrival |
 | D2 | Turn it off, apply, restart. The same route. | the battery % on arrival |
-| D3 | Turn it on again. | |
+| D3 | Leave it off, or turn it on again to go on testing. | |
 | D4 | Compare the battery % on the dash and in Apple Maps. | both numbers; now and then they may differ by 1 |
 
 There is no right or wrong here. The difference tells us how much the learning does.

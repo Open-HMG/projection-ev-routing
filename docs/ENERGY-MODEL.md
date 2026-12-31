@@ -348,6 +348,8 @@ Not learned yet:
 
 ### What Apple Maps gets from it (CarPlay half)
 
+Only with **Apple Maps: use this car's learned consumption** on (`carplay_learned_consumption`). It is off by default until the figures are checked against Apple Maps' own arrival energy (`cp_arrival_wh`). While it is off, Apple Maps gets the profile's ten values as they are, without the cold.
+
 Apple Maps has no road load to scale: it takes ten consumption values, Wh/m ([carplay/docs/CONTRACTS.md](../carplay/docs/CONTRACTS.md)). The learned scale can't be used on them as it is, because it is relative to our model and not to those values. So `SharedState` shares a level instead, and the cold apart from it, as the relay's `consumption`:
 
 - **Level:** the model's battery Wh/km without climate and cold, the mean over 100, 110, 120, 130 and 140 km/h: `(r × (A + C v²) × 1.06 + 300 / v + 40) ÷ 3.6`, with r the plain mean of the stretches (not the scale above, which already counts the shipped model as 20).

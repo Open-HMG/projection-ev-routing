@@ -43,7 +43,7 @@ public final class EvRouting extends ModEntry {
         mod.log("CarPlayEV battery_capacity_setting="+(batteryCapacityOverrideWh==0?"automatic_bms":batteryCapacityOverrideWh+"_wh_override"));
         // both are the combined mod's settings; the CarPlay mod on its own has neither
         nextStop=nextStopMode(mod.settingString("precond_carplay","off"));
-        learnedConsumption=mod.settingBoolean("carplay_learned_consumption",true);
+        learnedConsumption=mod.settingBoolean("carplay_learned_consumption",false);
         if(identityApi!=null)registerVehicle(mod);
     }
     static String nextStopMode(String setting){return "on".equals(setting) || "watch".equals(setting)?setting:"off";}

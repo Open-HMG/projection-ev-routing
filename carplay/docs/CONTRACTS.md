@@ -81,7 +81,7 @@ In the combined mod (`egmp-aa-ev`, [#42](https://github.com/Open-HMG/projection-
 | current energy (status) | the BMS available energy (HEV `0x31`) | instead of SOC × capacity; the capacity is the learned usable one (relay `capacity_wh`) |
 | `vehicle_altitude_gain_consumption_wh_per_m` | m g / 3600 × (1 + 0.06) = 6.35 | the model's mass (2,200 kg) and drivetrain loss (6 % of wheel power) |
 | `vehicle_altitude_loss_consumption_wh_per_m` | m g / 3600 × (1 − 0.06) = 5.63 | the same, for regen; the copied 4.33 assumed far less back. **Needs a hilly route to check.** |
-| `vehicle_consumption_values_wh_per_m` | the profile's × a factor (0.90–1.30) + the cold's Wh/km | relay `consumption`: this car's learned highway level, and the cold penalty Google Maps gets ([ENERGY-MODEL.md](../../docs/ENERGY-MODEL.md), "What Apple Maps gets from it"). Setting `carplay_learned_consumption` |
+| `vehicle_consumption_values_wh_per_m` | the profile's × a factor (0.90–1.30) + the cold's Wh/km | relay `consumption`: this car's learned highway level, and the cold penalty Google Maps gets ([ENERGY-MODEL.md](../../docs/ENERGY-MODEL.md), "What Apple Maps gets from it"). Setting `carplay_learned_consumption`, off by default: then the profile's values |
 
 The relay's `consumption` is `1 <level|-> <n> <coldAdd> <tempC|->`: a format number, the learned Wh/km at 100 to 140 km/h (`-` with nothing learned), the stretches it is the mean of, the cold's Wh/km, and the temperature that is for (`-`: none read yet). A value that can't be right (the cold outside 0–270 Wh/km, or a result outside 0.03–0.9 Wh/m) is refused whole and logged once.
 

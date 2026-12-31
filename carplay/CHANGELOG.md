@@ -7,7 +7,7 @@
 
 In the combined mod only (nothing below has been tried with an iPhone or on a car yet):
 
-- Apple Maps' consumption figures follow what the mod measured on this car's highway drives (0.90 to 1.30 times the bundled ones), and get the extra for cold weather Google Maps gets. Setting `carplay_learned_consumption`, on.
+- With `carplay_learned_consumption` on, Apple Maps' consumption figures follow what the mod measured on this car's highway drives (0.90 to 1.30 times the bundled ones), and get the extra for cold weather Google Maps gets. Off by default until it's checked against Apple Maps' own arrival energy.
 - The plugs come from the *Charging plugs* and NACS settings, as for Google Maps, through the identification API's second or third version. They used to be CCS1 and J1772 everywhere.
 - The EV log has what was sent to the iPhone (`cp_*` columns).
 - Battery preconditioning for Apple Maps, **off by default** (`precond_carplay`: Off, Watch only, On). The car asks the iPhone for the charging facts of its route (stop type, stations' power) and reads the next stop's distance and time; the mod's relay service decides, as for Google Maps. Watch only writes it to the log and asks nothing of the car. If the library isn't as expected or another mod changed it, nothing is changed and the rest goes on.

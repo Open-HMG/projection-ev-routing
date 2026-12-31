@@ -214,7 +214,8 @@ check_mod() {
         # nobody has seen an iPhone name a charger to these cars: off until docs/CAR-TEST-0.9.md passes
         has "preconditioning for Apple Maps: off by default, or watch only, or on" "off ['off', 'watch', 'on']" \
             "$(setting precond_carplay "$MOD")"
-        has "Apple Maps with the learned consumption: on by default" "True" "$(setting carplay_learned_consumption "$MOD")"
+        # not checked against Apple Maps' own arrival energy yet: the owner turns it on
+        has "Apple Maps with the learned consumption: off by default" "False" "$(setting carplay_learned_consumption "$MOD")"
     else
         for k in carplay_ev precond_carplay carplay_learned_consumption battery_capacity_wh_override; do
             has "standalone: no CarPlay setting $k" "none" "$(setting $k "$MOD")"

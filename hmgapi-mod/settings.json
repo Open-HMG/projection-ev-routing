@@ -161,10 +161,10 @@
     {
       "key": "carplay_learned_consumption",
       "type": "toggle",
-      "default": true,
+      "default": false,
       "title": "Apple Maps: use this car's learned consumption",
       "apply": "restart",
-      "description": "Adjusts Apple Maps' consumption figures to what this mod has measured on your highway drives, and adds the extra consumption of cold weather. Until something is learned, and in mild weather, nothing changes. Off: the bundled figures only. Needs \"Learn this car\" for the learned part."
+      "description": "Adjusts Apple Maps' consumption figures to what this mod has measured on your highway drives, and adds the extra consumption of cold weather. Until something is learned, and in mild weather, nothing changes. Not yet checked against a real drive with an iPhone: Apple Maps may promise too much or too little charge on arrival. Off: the bundled figures only. Needs \"Learn this car\" for the learned part."
     },
     {
       "key": "battery_capacity_wh_override",
