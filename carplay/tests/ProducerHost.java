@@ -128,7 +128,7 @@ public final class ProducerHost {
         JSONObject autoCo=new JSONObject(new String(VehicleSource.encode(0,77400,ch,auto.consumptionContract(),null,null,null,false).consumption,"UTF-8")).getJSONObject("vehicle_parameters");
         check(autoCo.getDouble("vehicle_altitude_gain_consumption_wh_per_m")==6.35 && autoCo.getDouble("vehicle_altitude_loss_consumption_wh_per_m")==5.63,"sent consumption contract has the derived altitude");
         check(autoCo.getJSONArray("vehicle_consumption_values_wh_per_m").toString().equals(p.getJSONObject("consumption_contract").getJSONObject("vehicle_parameters").getJSONArray("vehicle_consumption_values_wh_per_m").toString()),"the 10 consumption positions untouched");
-        String dc="0:230000 16264:235000 31471:228000 33359:135000 50354:135000 50983:70000 53501:48500 56648:33500 59795:25500 61684:17000 62943:12000";
+        final String dc="0:230000 16264:235000 31471:228000 33359:135000 50354:135000 50983:70000 53501:48500 56648:33500 59795:25500 61684:17000 62943:12000";
         check(ModelContracts.capacity("62943 1")==62943 && ModelContracts.capacity("-")==0 && ModelContracts.capacity(null)==0 && ModelContracts.capacity("900 1")==0,"learned capacity parsed");
         check(auto.useLearned(new RelayState.Learned("62943 1",dc)),"learned capacity and curve used");
         check(auto.batterySelection().equals("learned_capacity_62943"),"battery source names the learned capacity");
