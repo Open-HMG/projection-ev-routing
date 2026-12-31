@@ -44,6 +44,8 @@ public class VehicleSource {   // not final: the host test stands in for the car
     /** carplay_learned_consumption; off: the profile's values as they are */
     private final boolean learnedConsumption;
     private long sessionAt,coldAt,consumptionAskedAt;
+    /** whose relay answers are taken (newSession): one that comes after the next session began is dropped */
+    private long session;
     /** this session has its factor, has a cold from a temperature, and has had its one free change of it (or needs none) */
     private boolean factorSet,coldSet,coldMoved;
     /** what the factor came from, for the log: later values may say more stretches, the factor stays */
@@ -228,13 +230,16 @@ public class VehicleSource {   // not final: the host test stands in for the car
         return true;
     }
     static final int REFERENCE_WH=77400;
+    /** The iPhone asks for the status: before the worker for it starts, so an earlier one still waiting for the relay changes nothing any more. */
+    synchronized void newSession(long id){session=id;}
     /**
      * The iPhone asks for the status (each time it does, not only once per connection): the learned
      * values (useLearned, useConsumption), and no old auxiliary samples. A relay that says nothing
      * usable about the consumption now: the profile's own until it does (refresh), not the last
-     * session's, whose factor may be below 1.
+     * session's, whose factor may be below 1. An earlier session's (id) answer: dropped.
      */
-    public synchronized boolean startSession(RelayState.Learned learned){
+    public synchronized boolean startSession(long id,RelayState.Learned learned){
+        if(id!=session)return learnedWh>0;
         long now=now();auxiliaryAverage.restartIfStale(now);
         sessionAt=now;consumptionAskedAt=now;factorSet=false;coldSet=false;coldMoved=false;batterySettled=false;
         if(learned!=null)useConsumption(learned.consumption);
@@ -244,11 +249,13 @@ public class VehicleSource {   // not final: the host test stands in for the car
     boolean wantsConsumption(){return learnedConsumption;}
     /**
      * Before each later poll: asks the relay for what it couldn't say when the session started
-     * (the unit may still have been booting), until it has, and for the cold.
+     * (the unit may still have been booting), until it has, and for the cold. An answer that comes
+     * once the next session began (id isn't it any more) is dropped.
      */
-    public void refresh(RelayState.Transport relay){
+    public void refresh(long id,RelayState.Transport relay){
         boolean battery,cold;long now=now();
         synchronized(this){
+            if(id!=session)return;
             battery=!batterySettled;
             cold=learnedConsumption && (!factorSet || now-sessionAt<=COLD_FREE_NS || now-consumptionAskedAt>=COLD_ASK_NS);
             if(cold)consumptionAskedAt=now;
@@ -256,7 +263,7 @@ public class VehicleSource {   // not final: the host test stands in for the car
         // outside the lock: a relay that hangs must not hold it
         RelayState.Learned learned=battery?RelayState.read(relay,cold):null;
         String value=battery?learned.consumption:cold?RelayState.get(relay,"consumption"):null;
-        synchronized(this){if(battery)useLearned(learned);useConsumption(value);}
+        synchronized(this){if(id!=session)return;if(battery)useLearned(learned);useConsumption(value);}
     }
     /**
      * What the Android Auto half says about this car's consumption (ModelContracts.parseConsumption):

@@ -11,8 +11,10 @@ public final class ProducerHost {
         Car(String profile,int override) throws Exception {super(null,profile,override);}
         Car(String profile,int override,boolean learned) throws Exception {super(null,profile,override,learned);}
         /** the iPhone asks for the status, as AppProvider starts it; then each poll after that many seconds */
-        void begin(Relay r){startSession(RelayState.read(r,wantsConsumption()));}
-        void next(Relay r,int seconds){clock+=seconds*1000000000L;refresh(r);}
+        void begin(RelayState.Transport r){long id=++asks;newSession(id);startSession(id,RelayState.read(r,wantsConsumption()));}
+        void next(RelayState.Transport r,int seconds){clock+=seconds*1000000000L;refresh(asks,r);}
+        long asks;
+        boolean startSession(RelayState.Learned learned){newSession(++asks);return startSession(asks,learned);}
         long now(){return clock;}
         /** a poll this many seconds after the last one */
         Snapshot after(int seconds) throws Exception {clock+=seconds*1000000000L;return poll();}
@@ -268,10 +270,27 @@ public final class ProducerHost {
             relay.down=false;relay.values.put("consumption","1 203.2 41 40.0 -5");again.next(relay,10);
             check(again.consumptionFactor()<1 && again.coldWhPerKm()==40,"... until the relay answers");
         }
+        // the phone asks again while the earlier session's worker still waits for the relay: its late answer changes nothing
+        for(int first=0;first<2;first++)for(int outage=0;outage<2;outage++){
+            final Car raced=new Car(profile,0);final Relay link=new Relay();final boolean down=outage==1;final boolean[] once=new boolean[1];
+            link.values.put("consumption","1 - 0 0.0 15");link.values.put("capacity_wh","-");link.values.put("dc_curve","-");
+            RelayState.Transport slow=new RelayState.Transport(){public String exchange(String request) throws Exception {
+                if(request.equals("get consumption") && !once[0]){once[0]=true;link.down=down;raced.begin(link);}   // the next session begins and has its answer first
+                return request.equals("get consumption")?"ok 1 203.2 41 45.9 -7":request.equals("get capacity_wh")?"ok 62943 1":"ok "+dc;
+            }};
+            if(first==1)raced.begin(slow);   // late for its own start
+            else {link.down=true;raced.begin(link);link.down=false;raced.next(slow,10);}   // ... or for a later poll
+            String which=(first==1?"start":"refresh")+(down?", relay down since":"");
+            check(once[0] && raced.asks==2,"the next session began in the middle: "+which);
+            check(raced.consumptionFactor()==1 && raced.coldWhPerKm()==0 && Arrays.equals(raced.poll().consumption,today),"a late answer of the session before: consumption not taken, "+which);
+            check(raced.batterySelection().indexOf("learned")<0,"... nor its battery, "+which);
+            link.down=false;link.values.put("consumption","1 - 0 14.0 4");raced.next(link,10);
+            check(raced.coldWhPerKm()==14,"... and the new session goes on as usual, "+which);
+        }
         // the setting off: nothing asked, nothing changed
         Car off=new Car(profile,0,false);relay.asked=0;off.begin(relay);for(int s=0;s<600;s+=10)off.next(relay,10);
         check(Arrays.equals(off.poll().consumption,today) && relay.asked==0,"carplay_learned_consumption off: today's bytes, the relay isn't asked for it");
-        off.startSession(new RelayState.Learned(null,null,"1 203.2 41 45.9 -7",true));
+        off.startSession(off.asks,new RelayState.Learned(null,null,"1 203.2 41 45.9 -7",true));
         check(Arrays.equals(off.poll().consumption,today) && off.consumptionFactor()==1,"... and not taken if handed one");
         // a relay that isn't up yet: asked at each poll until it answers, then left alone
         Car boot=new Car(profile,0);relay.down=true;boot.begin(relay);check(boot.poll().values[1]==77400,"no relay: the profile meanwhile");

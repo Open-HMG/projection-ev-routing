@@ -50,11 +50,13 @@ public final class AppProvider {
         final long token=subscription.start();if(token==0)return;
         if(worker!=null && worker.isAlive() && workerToken==token)return;
         if(worker!=null)worker.interrupt();workerToken=token;
+        // an interrupt doesn't end a read from the relay: from here on the old worker's answers count for nothing
+        source.newSession(token);
         worker=new Thread(new Runnable(){public void run(){
             try {
                 // the Android Auto half's learned capacity, DC curve and consumption, fixed until the phone asks again
                 // (but for the cold), and no old auxiliary samples (the events are logged with the first status)
-                source.startSession(RelayState.read(RelayState.LOCAL_SOCKET,source.wantsConsumption()));
+                source.startSession(token,RelayState.read(RelayState.LOCAL_SOCKET,source.wantsConsumption()));
                 while(subscription.current(token) && mod.enabled()){
                     try {
                         VehicleSource.Snapshot snapshot=source.poll();
@@ -78,7 +80,7 @@ public final class AppProvider {
                         }
                     }
                     Thread.sleep(10000);
-                    source.refresh(RelayState.LOCAL_SOCKET);
+                    source.refresh(token,RelayState.LOCAL_SOCKET);
                 }
             } catch(InterruptedException ended){Thread.currentThread().interrupt();}
         }},"CarPlayEV");worker.setDaemon(true);worker.start();
